@@ -78,6 +78,12 @@ def validate_webhook_url(url: str, settings: Settings) -> str:
 
 
 def validate_and_pin(url: str, settings: Settings) -> tuple[str, str]:
+    """Validate (see validate_and_pin_all) and return the first pinned IP."""
+    host, ips = validate_and_pin_all(url, settings)
+    return host, ips[0]
+
+
+def validate_and_pin_all(url: str, settings: Settings) -> tuple[str, list[str]]:
     """SSRF guard returning (host, pinned_ip) of the first resolved address.
 
     https-only (unless opted in), no URL credentials, and every resolved IP
@@ -100,7 +106,7 @@ def validate_and_pin(url: str, settings: Settings) -> tuple[str, str]:
     if not host:
         raise WebhookSSRFError("webhook URL has no host")
     if settings.webhook_allow_private:
-        return host, host
+        return host, [host]
     if host == "localhost" or host.endswith(".localhost"):
         raise WebhookSSRFError("webhook host resolves to a non-public address")
     port = parts.port or (443 if scheme == "https" else 80)
@@ -125,7 +131,7 @@ def validate_and_pin(url: str, settings: Settings) -> tuple[str, str]:
             or not ip.is_global
         ):
             raise WebhookSSRFError(f"webhook host resolves to a non-public address ({ip_str})")
-    return host, ips[0]
+    return host, ips
 
 
 class _PinnedIPTransport(httpx.BaseTransport):
@@ -234,20 +240,28 @@ def dispatch_webhook(
         attempts = attempt
         try:
             # Re-validate + re-pin on every attempt (DNS may have changed).
-            _host, pinned_ip = validate_and_pin(settings.webhook_url, settings)
-            status = _send_once(
-                settings.webhook_url,
-                body,
-                headers,
-                settings.webhook_timeout_seconds,
-                pinned_ip=pinned_ip,
-            )
-            if 200 <= status < 300:
-                delivered = True
-                break
-            last_error = f"webhook returned HTTP {status}"
-        except Exception as exc:  # noqa: BLE001 - persisted below, never raised
-            last_error = f"{type(exc).__name__}: {exc}"
+            # SSRF failures are terminal: never retry a blocked target.
+            _host, pinned_ips = validate_and_pin_all(settings.webhook_url, settings)
+        except WebhookSSRFError as exc:
+            last_error = f"SSRF guard: {exc}"
+            break
+        for pinned_ip in pinned_ips:
+            try:
+                status = _send_once(
+                    settings.webhook_url,
+                    body,
+                    headers,
+                    settings.webhook_timeout_seconds,
+                    pinned_ip=pinned_ip,
+                )
+                if 200 <= status < 300:
+                    delivered = True
+                    break
+                last_error = f"webhook returned HTTP {status}"
+            except Exception as exc:  # noqa: BLE001 - try next IP, persisted below
+                last_error = f"{type(exc).__name__}: {exc}"
+        if delivered:
+            break
         if attempt < max_attempts and settings.webhook_retry_backoff_seconds > 0:
             time.sleep(settings.webhook_retry_backoff_seconds * (2 ** (attempt - 1)))
 

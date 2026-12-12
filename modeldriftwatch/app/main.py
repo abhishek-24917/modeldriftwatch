@@ -60,18 +60,26 @@ class BodySizeLimitMiddleware:
             return
         total = 0
         started = False
+        responded_413 = False
 
         async def counting_receive() -> Any:
-            nonlocal total
+            nonlocal total, responded_413
             message = await receive()
             if message.get("type") == "http.request":
                 total += len(message.get("body", b""))
-                if total > self.max_bytes:
+                if total > self.max_bytes and not responded_413:
+                    # Send the 413 ourselves *before* raising, so downstream
+                    # handlers (which may turn the exception into 400/500
+                    # envelopes) cannot mask the real status.
+                    responded_413 = True
+                    await self._send_413(scope, send)
                     raise _BodyTooLarge
             return message
 
         async def tracking_send(message: MutableMapping[str, Any]) -> None:
             nonlocal started
+            if responded_413:
+                return  # swallow app's late response attempt after our 413
             if message.get("type") == "http.response.start":
                 started = True
             await send(message)
@@ -79,7 +87,7 @@ class BodySizeLimitMiddleware:
         try:
             await self.app(scope, counting_receive, tracking_send)
         except _BodyTooLarge:
-            if not started:
+            if not started and not responded_413:
                 await self._send_413(scope, send)
 
     async def _send_413(self, scope: MutableMapping[str, Any], send: Any) -> None:

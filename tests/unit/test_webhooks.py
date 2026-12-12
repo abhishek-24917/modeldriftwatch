@@ -218,9 +218,33 @@ def test_dispatch_blocked_by_ssrf_guard_persists_failed(db_session, monkeypatch)
     monkeypatch.setattr("modeldriftwatch.app.services.alerts.webhook._send_once", fake_send)
     project, rec = _project_and_rec(db_session)
     event = dispatch_webhook(db_session, _settings(), project, rec, None)
-    assert event is not None and event.status == "failed" and event.attempts == 3
+    # SSRF failures are terminal: exactly one validation, no send retries.
+    assert event is not None and event.status == "failed" and event.attempts == 1
+    assert "SSRF guard" in (event.last_error or "")
     assert "non-public address" in (event.last_error or "")
     assert called["n"] == 0
+
+
+def test_dispatch_tries_each_validated_ip_in_order(db_session, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(
+        "modeldriftwatch.app.services.alerts.webhook._resolve_ips",
+        lambda host, port: ["93.184.216.34", "1.1.1.1"],
+    )
+    calls: list[str | None] = []
+
+    def flaky_first(
+        url: str, body: bytes, headers: dict[str, str], timeout: float, **kw: object
+    ) -> int:
+        calls.append(kw.get("pinned_ip"))  # type: ignore[arg-type]
+        if kw.get("pinned_ip") == "93.184.216.34":
+            raise RuntimeError("connection refused")
+        return 200
+
+    monkeypatch.setattr("modeldriftwatch.app.services.alerts.webhook._send_once", flaky_first)
+    project, rec = _project_and_rec(db_session)
+    event = dispatch_webhook(db_session, _settings(), project, rec, None)
+    assert event is not None and event.status == "sent" and event.attempts == 1
+    assert calls == ["93.184.216.34", "1.1.1.1"]
 
 
 def test_pinned_ip_transport_preserves_host_and_sni() -> None:

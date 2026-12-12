@@ -172,3 +172,28 @@ def test_overlong_request_id_is_replaced(tmp_path) -> None:  # type: ignore[no-u
         ok = c.get("/health", headers={"X-Request-ID": "my-trace-123"})
         assert ok.headers["X-Request-ID"] == "my-trace-123"
     app.state.engine.dispose()
+
+
+def test_chunked_oversize_body_returns_413_not_500(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'chunk.db'}",
+        storage_dir=tmp_path / "storage",
+        auth_disabled=True,
+        max_upload_mb=1,  # body limit = 1MB + 5MB overhead = 6MB
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+
+    def chunks():
+        for _ in range(8):
+            yield b"x" * (1024 * 1024)
+
+    with TestClient(app) as c:
+        resp = c.post(
+            "/api/v1/projects",
+            content=chunks(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 413, resp.text[:500]
+        assert resp.headers["X-Request-ID"]
+    app.state.engine.dispose()
