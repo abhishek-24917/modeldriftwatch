@@ -4,7 +4,8 @@ Every labeled row is first predicted (honest prequential evaluation — the
 model never sees the label before predicting), then learned on. Rolling
 metrics are computed over the most recent ``window`` test-then-train
 predictions, which is exactly the regime where an adaptive tree earns its
-keep after concept drift. Numeric features only in this phase (documented).
+keep after concept drift. Numeric features only (categorical features arrive
+one-hot encoded from the dataset assembly layer).
 """
 
 from collections import deque
