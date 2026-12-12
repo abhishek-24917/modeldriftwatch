@@ -80,6 +80,11 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
 ## Runtime
 
 - Docker: `docker compose up --build` (Postgres + app, migrates, seeds demo, serves :8000).
-- Render: `render.yaml` Blueprint (free web + free Postgres; see README limits).
-- Local: venv + `uvicorn modeldriftwatch.app.main:app` with `DRIFTWATCH_DATABASE_URL` set
-  (SQLite works for local/demo use; see Phase 6 for the SQLite fallback mode).
+- Render: `render.yaml` Blueprint (free web; SQLite in-container by default — see
+  "Durable demo" above for Postgres options).
+- Local: venv + `modeldriftwatch serve` (or `uvicorn modeldriftwatch.app.main:app`)
+  with `DRIFTWATCH_DATABASE_URL` set (SQLite works for local/demo use).
+- Public-demo simulation: set `DRIFTWATCH_DEMO_SIMULATION=true` to allow
+  unauthenticated, rate-limited stream/simulate calls on the seeded demo
+  project only (see `SECURITY.md`); `DRIFTWATCH_FORWARDED_ALLOW_IPS=*` on
+  Render so per-IP limits key on the real client behind the proxy.

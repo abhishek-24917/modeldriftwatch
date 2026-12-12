@@ -27,6 +27,8 @@ services:
         value: "false"
       - key: DRIFTWATCH_DEMO_SIMULATION
         value: "true"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
       - key: DRIFTWATCH_SEED_DEMO
         value: "true"
       - key: DRIFTWATCH_DATABASE_URL

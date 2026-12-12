@@ -42,18 +42,44 @@ _MANAGERS: dict[int, StreamManager] = {}
 # Demo-simulation rate limiting (per-IP sliding hour window, in-process).
 _DEMO_HITS: dict[str, list[float]] = {}
 _DEMO_LOCK = threading.Lock()
+_DEMO_MAX_KEYS = 10_000
+DEMO_PROJECT_NAME = "demo-electricity"
+DEMO_MAX_ROWS = 20_000
 
 
-def _demo_rate_ok(ip: str, limit: int) -> bool:
+def _demo_rate_ok(key: str, limit: int) -> bool:
     now = time.time()
     with _DEMO_LOCK:
-        hits = [t for t in _DEMO_HITS.get(ip, []) if now - t < 3600]
+        # Evict stale IPs (all hits expired) and cap total tracked keys.
+        for stale_key in [
+            k for k, hits in _DEMO_HITS.items() if all(now - t >= 3600 for t in hits)
+        ]:
+            del _DEMO_HITS[stale_key]
+        while len(_DEMO_HITS) >= _DEMO_MAX_KEYS and key not in _DEMO_HITS:
+            oldest = min(_DEMO_HITS, key=lambda k: max(_DEMO_HITS[k], default=0))
+            del _DEMO_HITS[oldest]
+        hits = [t for t in _DEMO_HITS.get(key, []) if now - t < 3600]
         if len(hits) >= limit:
-            _DEMO_HITS[ip] = hits
+            _DEMO_HITS[key] = hits
             return False
         hits.append(now)
-        _DEMO_HITS[ip] = hits
+        _DEMO_HITS[key] = hits
         return True
+
+
+def _client_ip(request: Request, settings: Settings) -> str:
+    """Client IP for rate limiting, honoring X-Forwarded-For only when the
+    direct peer is trusted via DRIFTWATCH_FORWARDED_ALLOW_IPS ('*' = any peer,
+    as on Render's single proxy hop; uvicorn's own proxy handling aligns)."""
+    peer = request.client.host if request.client else "unknown"
+    if not settings.forwarded_allow_ips:
+        return peer
+    trusted = {p.strip() for p in settings.forwarded_allow_ips.split(",") if p.strip()}
+    if "*" not in trusted and peer not in trusted:
+        return peer
+    forwarded = request.headers.get("x-forwarded-for", "")
+    first = forwarded.split(",")[0].strip() if forwarded else ""
+    return first or peer
 
 
 def _valid_key(request: Request, settings: Settings) -> bool:
@@ -63,23 +89,30 @@ def _valid_key(request: Request, settings: Settings) -> bool:
     return bool(settings.api_key) and secrets.compare_digest(presented, settings.api_key)
 
 
-def require_write_or_demo_simulation(request: Request, consume_quota: bool = True) -> None:
-    """Gate for stream start/simulate (and stream controls with consume=False).
+def require_write_or_demo_simulation(
+    request: Request, consume_quota: bool = True, bucket: str = "simulation"
+) -> None:
+    """Gate for stream start/simulate (and stream controls, bucket="control").
 
     A valid API key always passes. Without one, the opt-in demo-simulation
     mode (DRIFTWATCH_DEMO_SIMULATION=true) allows only these simulator
-    endpoints, rate-limited per client IP per hour.
+    endpoints, rate-limited per client IP per hour (controls get a separate,
+    larger bucket so pause/resume/stop stay usable after a start).
     """
     settings = get_app_settings(request)
     if _valid_key(request, settings):
         return
     if settings.demo_simulation:
-        ip = request.client.host if request.client else "unknown"
-        if consume_quota and not _demo_rate_ok(ip, settings.demo_simulation_rate_limit_per_hour):
-            raise HTTPException(
-                status_code=429,
-                detail="Demo simulation rate limit exceeded; try again later or provide an API key.",
-            )
+        ip = _client_ip(request, settings)
+        if consume_quota:
+            limit = settings.demo_simulation_rate_limit_per_hour
+            if bucket == "control":
+                limit = max(limit * 10, 60)
+            if not _demo_rate_ok(f"{bucket}:{ip}", limit):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Demo simulation rate limit exceeded; try again later or provide an API key.",
+                )
         return
     raise HTTPException(
         status_code=401,
@@ -88,11 +121,33 @@ def require_write_or_demo_simulation(request: Request, consume_quota: bool = Tru
 
 
 def require_demo_simulation_write(request: Request) -> None:
-    require_write_or_demo_simulation(request, consume_quota=True)
+    require_write_or_demo_simulation(request, consume_quota=True, bucket="simulation")
 
 
 def require_demo_simulation_control(request: Request) -> None:
-    require_write_or_demo_simulation(request, consume_quota=False)
+    require_write_or_demo_simulation(request, consume_quota=True, bucket="control")
+
+
+def _require_demo_project(request: Request, settings: Settings, project: Project) -> None:
+    """Anonymous demo callers may only touch the seeded demo project."""
+    if _valid_key(request, settings):
+        return
+    if settings.demo_simulation and project.name == DEMO_PROJECT_NAME:
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="Anonymous demo simulation is limited to the seeded demo project.",
+    )
+
+
+def _require_demo_row_cap(request: Request, settings: Settings, n_rows: int) -> None:
+    if _valid_key(request, settings):
+        return
+    if settings.demo_simulation and n_rows > DEMO_MAX_ROWS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Demo simulation n_rows is capped at {DEMO_MAX_ROWS}.",
+        )
 
 
 def _build_processor(
@@ -167,6 +222,8 @@ async def start_stream(
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> StreamStatusOut:
     project = get_project_or_404(db, project_id)
+    _require_demo_project(request, settings, project)
+    _require_demo_row_cap(request, settings, payload.n_rows)
     if settings.require_single_worker and settings.multiworker_detected:
         raise HTTPException(
             status_code=503,
@@ -209,8 +266,14 @@ async def start_stream(
     response_model=StreamStatusOut,
     dependencies=[Depends(require_demo_simulation_control)],
 )
-async def pause_stream(project_id: int, db: Annotated[Session, Depends(get_db)]) -> StreamStatusOut:
-    get_project_or_404(db, project_id)
+async def pause_stream(
+    project_id: int,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> StreamStatusOut:
+    project = get_project_or_404(db, project_id)
+    _require_demo_project(request, settings, project)
     manager = _MANAGERS.get(project_id)
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
@@ -224,9 +287,13 @@ async def pause_stream(project_id: int, db: Annotated[Session, Depends(get_db)])
     dependencies=[Depends(require_demo_simulation_control)],
 )
 async def resume_stream(
-    project_id: int, db: Annotated[Session, Depends(get_db)]
+    project_id: int,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> StreamStatusOut:
-    get_project_or_404(db, project_id)
+    project = get_project_or_404(db, project_id)
+    _require_demo_project(request, settings, project)
     manager = _MANAGERS.get(project_id)
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
@@ -239,8 +306,14 @@ async def resume_stream(
     response_model=StreamStatusOut,
     dependencies=[Depends(require_demo_simulation_control)],
 )
-async def stop_stream(project_id: int, db: Annotated[Session, Depends(get_db)]) -> StreamStatusOut:
-    get_project_or_404(db, project_id)
+async def stop_stream(
+    project_id: int,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> StreamStatusOut:
+    project = get_project_or_404(db, project_id)
+    _require_demo_project(request, settings, project)
     manager = _MANAGERS.get(project_id)
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
@@ -350,9 +423,12 @@ def simulate(
     payload: SimulateRequest,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> dict[str, Any]:
     """Synchronous simulation over a generated scenario (deterministic, seeded)."""
     project = get_project_or_404(db, project_id)
+    _require_demo_project(request, settings, project)
+    _require_demo_row_cap(request, settings, payload.n_rows)
     try:
         simulation = generate_scenario(payload.scenario, seed=payload.seed, n_rows=payload.n_rows)
     except ValueError as exc:

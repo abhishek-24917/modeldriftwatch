@@ -26,6 +26,14 @@ disclosure; coordinated disclosure is appreciated.
   Read endpoints (project/recommendation/alert lists) are unauthenticated —
   deploy behind your own gateway if that data is sensitive. Report downloads
   and webhook-config reads/writes require the key.
+- **Public-demo simulation (opt-in).** With `DRIFTWATCH_DEMO_SIMULATION=true`
+  (enabled on the Render demo), anonymous callers may only run the stream
+  simulator — `stream/start`, `simulate`, and stream controls — rate-limited
+  per client IP per hour (`DRIFTWATCH_DEMO_SIMULATION_RATE_LIMIT_PER_HOUR`,
+  controls get a separate larger bucket), capped at 20,000 rows, and only on
+  the seeded demo project (`demo-electricity`). Every other write still
+  requires the API key. Client IP honors `X-Forwarded-For` only when the
+  peer is trusted via `DRIFTWATCH_FORWARDED_ALLOW_IPS` (`*` on Render).
 - **Model upload is off by default.** Pickle/joblib artifacts are stored but
   never loaded (loading them executes arbitrary code). Model-less mode —
   data carrying its own predictions — is the supported default.
