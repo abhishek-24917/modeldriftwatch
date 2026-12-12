@@ -108,7 +108,11 @@ def _serve(host: str, port: int) -> int:
             file=sys.stderr,
         )
         return 1
-    uvicorn.run("modeldriftwatch.app.main:app", host=host, port=port)
+    # Behind Render's proxy, trust X-Forwarded-For so request.client.host is
+    # the real client (used by demo rate limiting). Override via env if your
+    # proxy chain differs; "*" trusts any upstream hop (single-proxy deploys).
+    forwarded = os.environ.get("FORWARDED_ALLOW_IPS", "*")
+    uvicorn.run("modeldriftwatch.app.main:app", host=host, port=port, forwarded_allow_ips=forwarded)
     return 0
 
 

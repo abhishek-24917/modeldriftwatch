@@ -161,7 +161,7 @@ def test_demo_simulation_rate_limited_without_key(tmp_path) -> None:  # type: ig
     with TestClient(app) as c:
         pid = c.post(
             "/api/v1/projects",
-            json={"name": "demo-proj", "task_type": "regression"},
+            json={"name": "demo-electricity", "task_type": "regression"},
             headers={"X-API-Key": "demo-test-key"},
         ).json()["id"]
         payload = {"scenario": "stationary", "seed": 1, "n_rows": 200}
@@ -182,3 +182,72 @@ def test_demo_simulation_rate_limited_without_key(tmp_path) -> None:  # type: ig
         assert denied.status_code == 401
     app.state.engine.dispose()
     _DEMO_HITS.clear()
+
+
+def test_demo_simulation_xff_keying_row_cap_and_project_gate(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    _DEMO_HITS.clear()
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'demo2.db'}",
+        storage_dir=tmp_path / "storage",
+        api_key="k",
+        auth_disabled=False,
+        demo_simulation=True,
+        demo_simulation_rate_limit_per_hour=1,
+        forwarded_allow_ips="*",
+        allow_model_upload=False,
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+    with TestClient(app) as c:
+        demo_pid = c.post(
+            "/api/v1/projects",
+            json={"name": "demo-electricity", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        other_pid = c.post(
+            "/api/v1/projects",
+            json={"name": "someone-elses", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        payload = {"scenario": "stationary", "seed": 1, "n_rows": 100}
+        # Anonymous on non-demo project: 401 even though demo mode is on.
+        assert c.post(f"/api/v1/projects/{other_pid}/simulate", json=payload).status_code == 401
+        # Row cap for anonymous callers (own XFF bucket so quota doesn't mask the 422).
+        big = {**payload, "n_rows": 20_001}
+        capped = c.post(
+            f"/api/v1/projects/{demo_pid}/simulate",
+            json=big,
+            headers={"X-Forwarded-For": "203.0.113.55"},
+        )
+        assert capped.status_code == 422
+        # XFF keying: same forwarded IP exhausts its bucket, a different one passes.
+        h1 = {"X-Forwarded-For": "203.0.113.10"}
+        assert (
+            c.post(f"/api/v1/projects/{demo_pid}/simulate", json=payload, headers=h1).status_code
+            == 200
+        )
+        assert (
+            c.post(f"/api/v1/projects/{demo_pid}/simulate", json=payload, headers=h1).status_code
+            == 429
+        )
+        h2 = {"X-Forwarded-For": "203.0.113.99"}
+        assert (
+            c.post(f"/api/v1/projects/{demo_pid}/simulate", json=payload, headers=h2).status_code
+            == 200
+        )
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
+
+
+def test_demo_rate_limiter_evicts_stale_keys() -> None:
+    import time
+
+    from modeldriftwatch.app.api import stream as stream_mod
+
+    stream_mod._DEMO_HITS.clear()
+    stream_mod._DEMO_HITS["simulation:stale"] = [time.time() - 7200]
+    assert stream_mod._demo_rate_ok("simulation:fresh", 5) is True
+    assert "simulation:stale" not in stream_mod._DEMO_HITS
+    stream_mod._DEMO_HITS.clear()

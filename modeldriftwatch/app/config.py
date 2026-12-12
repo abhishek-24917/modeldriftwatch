@@ -111,6 +111,10 @@ class Settings(BaseSettings):
     demo_simulation_rate_limit_per_hour: int = Field(
         default=30, description="Max demo simulation starts per client IP per hour."
     )
+    forwarded_allow_ips: str = Field(
+        default="",
+        description="Trusted proxy IPs for X-Forwarded-For (comma list or '*'); empty = never trust the header.",
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
