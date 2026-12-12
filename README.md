@@ -77,7 +77,8 @@ Install shapes: `pip install modeldriftwatch` (SDK/CLI + drift math, no server),
 | `pip install modeldriftwatch` | Base: SDK/CLI (httpx) + drift/performance math (numpy/pandas/scipy/sklearn) |
 | `.[server]` | + FastAPI/uvicorn/SQLAlchemy/Alembic/psycopg (the API + UI) |
 | `.[streaming]` / `.[reports]` / `.[challengers]` | + River / Evidently / River+LightGBM features |
-| `.[all]` | Server + all ML extras (what Docker installs) |
+| `.[all]` | Server + all ML extras |
+| Docker image | Slim lock: `[server,streaming,challengers]` (no Evidently stack) |
 | `.[dev]` | Test/lint/type tools (with `.[all]` for the full suite) |
 
 ## SDK and CLI
@@ -144,7 +145,7 @@ opt-in background batch analysis (`?async=true`, poll batch status) for very lar
 Limitations (also tracked in `docs/ROADMAP.md`):
 
 - No performance claims without labels — by design, forever.
-- Stream manager and report scheduler are **single-process** (in-memory): multi-worker deploys are detected at startup (warning) and stream starts are refused unless `DRIFTWATCH_REQUIRE_SINGLE_WORKER=false` (#8 guard; a shared-store design remains future work). Detection reads env vars only (`WEB_CONCURRENCY`/`UVICORN_WORKERS`/`GUNICORN_WORKERS`) — a bare `--workers` flag it cannot see, so set the env var to match your worker count.
+- Stream manager and report scheduler are **single-process** (in-memory): multi-worker deploys are detected at startup (warning) and stream starts are refused unless `DRIFTWATCH_REQUIRE_SINGLE_WORKER=false` (a shared-store design remains future work). Detection reads env vars only (`WEB_CONCURRENCY`/`UVICORN_WORKERS`/`GUNICORN_WORKERS`) — a bare `--workers` flag it cannot see, so set the env var to match your worker count.
 - Challengers one-hot encode categoricals (columns with >50 distinct values are dropped by design).
 - Value-based detectors cannot see missing-value-only breaks (quality checks do); Isolation Forest is corroborating-signal-only (1% stationary false alarms at n=100, 95% CI [0.2, 5.4]).
 - ADWIN trades sensitivity vs false alarms (`delta`); batch KS needs the effect-size gate at large n; PSI depends on bin count.
@@ -266,6 +267,16 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) and the GitHub issues linked there.
 Issues and PRs welcome. Please run `make lint typecheck test` before opening
 a PR, keep commits atomic with Conventional Commits, and don't weaken tests
 or the coverage floor to make something pass.
+
+## Built with AI assistance
+
+This project was built with heavy assistance from AI coding tools (OpenCode
+agents working from written instructions), directed by the repository owner.
+Every change landed through a PR gated by CI (tests, the 85% coverage floor,
+lint, strict types); account-level decisions and credentials (hosting,
+PyPI, API keys) were made and supplied by the owner personally. Numbers in
+these docs come from scripts in this repo whose raw outputs are saved
+alongside (`benchmarks/results/`, `docs/case-study/`).
 
 ## License
 

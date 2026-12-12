@@ -1,4 +1,11 @@
-# ModelDriftWatch — development tasks (Unix shells; on Windows run the underlying python -m commands directly, see README).
+# ModelDriftWatch — development tasks (Unix shells / GNU make).
+# Windows PowerShell equivalents (from repo root, venv activated):
+#   test:       .\.venv\Scripts\python -m pytest --cov=modeldriftwatch.app --cov-report=term-missing
+#   lint:       .\.venv\Scripts\python -m ruff check . ; .\.venv\Scripts\python -m ruff format --check modeldriftwatch tests examples
+#   typecheck:  .\.venv\Scripts\python -m mypy
+#   migrate:    modeldriftwatch db upgrade
+#   seed:       .\.venv\Scripts\python scripts/seed_demo.py
+#   benchmark:  .\.venv\Scripts\python -m benchmarks.run_benchmarks
 .PHONY: up down test lint typecheck seed benchmark migrate
 
 up:        ## docker compose up (app + Postgres)
