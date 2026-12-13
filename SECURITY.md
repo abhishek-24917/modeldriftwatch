@@ -40,7 +40,13 @@ disclosure; coordinated disclosure is appreciated.
   trusts forwarded headers locally). IPv6 clients are bucketed by /64. If
   your platform sets a dedicated header (`True-Client-IP`,
   `CF-Connecting-IP`, …), set `DRIFTWATCH_CLIENT_IP_HEADER` to its name and
-  it takes precedence over XFF.
+  it takes precedence over XFF. **Warning:** only do this for a header your
+  platform *overwrites on every request* — if clients can send it through
+  unchanged, it is forgeable and worse than XFF counting. Cloudflare's
+  `True-Client-IP` is only reliable on plans that set it, and
+  `CF-Connecting-IP` only if your origin cannot be reached except through
+  Cloudflare. (Values that are not valid IP addresses are ignored and
+  derivation falls back to XFF, then the direct peer.)
 - **Verify client-IP derivation on your platform.** Before trusting a proxy
   count on a new deployment: temporarily set `DRIFTWATCH_DEBUG_CLIENT_IP=true`,
   send a demo-simulation request carrying a forged XFF, e.g.
