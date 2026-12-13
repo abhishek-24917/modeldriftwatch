@@ -427,6 +427,84 @@ def test_demo_rate_limit_forged_leftmost_xff_keeps_same_bucket(tmp_path) -> None
     _DEMO_HITS.clear()
 
 
+def _demo_client(tmp_path, db_name: str, **overrides):  # type: ignore[no-untyped-def]
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    _DEMO_HITS.clear()
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / db_name}",
+        storage_dir=tmp_path / "storage",
+        api_key="k",
+        auth_disabled=False,
+        demo_simulation=True,
+        demo_simulation_rate_limit_per_hour=1,
+        forwarded_trusted_proxy_count=1,
+        allow_model_upload=False,
+        **overrides,
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+    return app
+
+
+def test_demo_rate_limit_ipv6_buckets_by_64(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """IPv6 privacy addresses in one /64 share a bucket; another /64 is fresh."""
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    app = _demo_client(tmp_path, "ip6.db")
+    with TestClient(app) as c:
+        pid = c.post(
+            "/api/v1/projects",
+            json={"name": "demo-electricity", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        payload = {"scenario": "stationary", "seed": 1, "n_rows": 100}
+        h1 = {"X-Forwarded-For": "2001:db8:1:2::1"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h1).status_code == 200
+        )
+        h2 = {"X-Forwarded-For": "2001:db8:1:2::99"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h2).status_code == 429
+        )
+        h3 = {"X-Forwarded-For": "2001:db8:1:3::1"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h3).status_code == 200
+        )
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
+
+
+def test_demo_rate_limit_configured_header_takes_precedence(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """DRIFTWATCH_CLIENT_IP_HEADER wins over X-Forwarded-For entirely."""
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    app = _demo_client(tmp_path, "hdr.db", client_ip_header="True-Client-IP")
+    with TestClient(app) as c:
+        pid = c.post(
+            "/api/v1/projects",
+            json={"name": "demo-electricity", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        payload = {"scenario": "stationary", "seed": 1, "n_rows": 100}
+        h1 = {"X-Forwarded-For": "9.9.9.9", "True-Client-IP": "203.0.113.20"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h1).status_code == 200
+        )
+        # Different XFF, same trusted header value: same bucket -> 429.
+        h2 = {"X-Forwarded-For": "8.8.8.8", "True-Client-IP": "203.0.113.20"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h2).status_code == 429
+        )
+        # Same XFF as h1, different trusted header value: fresh bucket -> 200.
+        h3 = {"X-Forwarded-For": "9.9.9.9", "True-Client-IP": "203.0.113.21"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h3).status_code == 200
+        )
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
+
+
 def test_demo_rate_limiter_flood_cannot_evict_live_bucket() -> None:
     """At the 10k-key cap, fresh keys fail closed instead of evicting a
     legitimate caller's live bucket (which would reset its quota)."""

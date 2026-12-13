@@ -121,6 +121,20 @@ class Settings(BaseSettings):
         ge=1,
         description="Ring-buffer retention for pushed rows served by /stream/series; older rows are dropped (events still persist in DB).",
     )
+    client_ip_header: str = Field(
+        default="",
+        description=(
+            "Trusted client-IP header name (e.g. True-Client-IP, CF-Connecting-IP) "
+            "taking precedence over X-Forwarded-For when set; empty = use XFF logic."
+        ),
+    )
+    debug_client_ip: bool = Field(
+        default=False,
+        description=(
+            "Log client-IP derivation diagnostics (entry counts, peer, header "
+            "presence) for the demo rate limiter. Never returned in responses."
+        ),
+    )
     forwarded_trusted_proxy_count: int = Field(
         default=0,
         ge=0,

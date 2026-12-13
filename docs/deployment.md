@@ -104,4 +104,9 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
   project only (see `SECURITY.md`); `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=1`
   on Render so per-IP limits key on the real client appended by Render's one
   trusted proxy hop (forged leftmost XFF entries are ignored; local `serve`
-  defaults to `0` = header ignored).
+  defaults to `0` = header ignored). On a new platform, verify before
+  trusting: set `DRIFTWATCH_DEBUG_CLIENT_IP=true`, send a demo request with a
+  forged `X-Forwarded-For`, and read the `client_ip_debug` log line to confirm
+  which entry is derived as the real client (see `SECURITY.md`); if your
+  platform sets `True-Client-IP`/`CF-Connecting-IP`, prefer
+  `DRIFTWATCH_CLIENT_IP_HEADER` instead. IPv6 clients bucket by /64.
