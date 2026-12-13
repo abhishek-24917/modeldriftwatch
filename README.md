@@ -195,9 +195,20 @@ prediction drift in 26/36 (earlier than dataset drift), measured accuracy fell
 Reruns at delays 0/5 reproduce the outcome; a second real dataset
 (INSECTS abrupt, multiclass) shows accuracy collapsing to 0.101 mean after its
 first known changepoint with detection within one batch — plus one early
-false-ish alarm from reference staleness, documented honestly. Majority-class
-and retrain-on-window baselines for both streams are in the case study
-(retraining on a recent window does not beat the frozen model on either).
+false-ish alarm from reference staleness, documented honestly.
+
+**What RETRAIN means here.** It is two-tier: *R4a (validated)* when drift +
+measured degradation coincide **and** a challenger has beaten the frozen
+champion — a remedy is proven; *R4b (unvalidated)* when drift + degradation
+fire RETRAIN without a validated remedy — evidence says "sick champion", not
+yet "better model", and the copy recommends running a challenger before
+promoting anything. Both real streams above are R4b-shaped: retrain-on-window
+baselines do not beat the frozen model on either (Elec2 0.722 vs 0.733;
+INSECTS 0.484 vs 0.551). A synthetic abrupt concept-flip control
+(`docs/case-study/synthetic_recovery.py`) shows the R4a regime — post-shift
+retrain-on-window 0.632 vs frozen 0.127, with no gain pre-shift (0.868 vs
+0.871) where nothing changed. Full numbers: `docs/case-study.md`.
+
 Reproducible via `python docs/case-study/run_case_study.py` and
 `run_insects.py`; raw outputs and figures in `docs/case-study/`.
 

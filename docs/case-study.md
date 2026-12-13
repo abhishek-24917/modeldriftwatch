@@ -123,6 +123,7 @@ labels would have arrived under the 2-batch delay.
 | --- | --- | --- | --- |
 | Elec2 | 0.576 | 0.733 | 0.722 (last batch 0.843 vs frozen 0.807) |
 | INSECTS | 0.161 (≈ chance 0.167) | 0.551 | 0.484 (last batch 0.232) |
+| Synthetic concept-flip (post-shift batches only) | 0.497 | 0.127 | 0.632 (last batch 0.854 vs frozen 0.148) |
 
 Findings:
 
@@ -134,7 +135,21 @@ Findings:
   after a temperature jump. Mechanism: the temperature shift moves each
   species' wingbeat features into other classes' regions, so the frozen
   classifier is *systematically* wrong — worse than guessing.
-- **Retraining on a recent window does not recover either stream.**
+- **Synthetic control where retraining clearly wins**
+  (`docs/case-study/synthetic_recovery.py`, outputs
+  `synthetic_recovery_results.json` + `synthetic_recovery.csv`): stationary
+  Gaussian features, abrupt sign-flipped concept at row 20,000
+  (`P(y=1)=sigmoid(±3(x1+x2))`). Post-shift, the frozen champion collapses to
+  **0.127** mean accuracy while the same delay-batched retrain-on-window
+  recovery reaches **0.632** (last batch 0.854 vs 0.148; recovery beats frozen
+  in 18 of 20 post-shift batches once labels arrive). Pre-shift, where nothing
+  changed, recovery earns nothing (0.868 vs frozen 0.871) — retraining is not
+  free upside, it is the validated remedy *when the concept actually moved*.
+  This is the evidence shape behind the engine's two RETRAIN tiers: R4a
+  (validated — a challenger/retrain has beaten the frozen model, as here)
+  vs R4b (unvalidated — degradation measured, no validated remedy yet, as on
+  Elec2/INSECTS).
+- **Retraining on a recent window does not recover either real stream.**
   Elec2: recovery ≈ frozen on average (0.722 vs 0.733), better only on the
   last batch. INSECTS: recovery is *worse* than frozen (0.484 vs 0.551) —
   a sliding window spanning a changepoint (plus 2-batch label delay) trains

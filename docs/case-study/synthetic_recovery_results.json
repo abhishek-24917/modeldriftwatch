@@ -1,0 +1,17 @@
+{
+  "scenario": "synthetic abrupt concept flip at row 20000 on stationary Gaussian features; P(y=1)=sigmoid(+3(x1+x2)) before, sigmoid(-3(x1+x2)) after",
+  "pre_shift_mean_accuracy": {
+    "frozen": 0.8705000000000002,
+    "recovery": 0.8678333333333333
+  },
+  "post_shift_mean_accuracy": {
+    "frozen": 0.1269,
+    "recovery": 0.6319
+  },
+  "post_shift_last_accuracy": {
+    "frozen": 0.148,
+    "recovery": 0.854
+  },
+  "post_shift_batches_recovery_beats_frozen": 18,
+  "post_shift_batches": 20
+}
