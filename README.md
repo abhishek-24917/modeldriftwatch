@@ -81,6 +81,13 @@ Install shapes: `pip install modeldriftwatch` (SDK/CLI + drift math, no server),
 | Docker image | Slim lock: `[server,streaming,challengers]` (no Evidently stack) |
 | `.[dev]` | Test/lint/type tools (with `.[all]` for the full suite) |
 
+> **Minimum versions note:** base installs currently require
+> `numpy>=2.2.5` and `scipy>=1.14.1`. Those floors are set by River 0.27.0
+> (the `[streaming]`/`[challengers]` floor), whose metadata requires both —
+> at lower exact pins the resolver rejects combined `[all]` installs — so
+> the declared floors match the oldest combination CI actually tests across
+> all extras, rather than lower base-only versions.
+
 ## SDK and CLI
 
 ```python
