@@ -133,7 +133,7 @@ flowchart LR
 Features: dual-gate drift (p-value **and** effect size) with BH correction;
 per-feature + dataset-level verdicts; prediction-drift as a separate run;
 delayed labels with coverage/delay tracking and bootstrap before/after
-comparison; ADWIN/DDM stream monitors + SSE live stream (simulator scenarios, not real-row ingestion); River + LightGBM
+comparison; ADWIN/DDM stream monitors + SSE live stream (simulator scenarios, or real rows pushed into an ingestion stream via `stream/start` with `"source": "ingestion"` then `POST /stream/rows`); River + LightGBM
 challengers (explicit promotion only, never automatic); explainable
 recommendation rules with *why-not* notes; HTML/JSON reports; webhook alerts
 on escalation to INVESTIGATE/RETRAIN (HMAC-signed, SSRF-guarded, retried,
@@ -267,16 +267,6 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) and the GitHub issues linked there.
 Issues and PRs welcome. Please run `make lint typecheck test` before opening
 a PR, keep commits atomic with Conventional Commits, and don't weaken tests
 or the coverage floor to make something pass.
-
-## Built with AI assistance
-
-This project was built with heavy assistance from AI coding tools (OpenCode
-agents working from written instructions), directed by the repository owner.
-Every change landed through a PR gated by CI (tests, the 85% coverage floor,
-lint, strict types); account-level decisions and credentials (hosting,
-PyPI, API keys) were made and supplied by the owner personally. Numbers in
-these docs come from scripts in this repo whose raw outputs are saved
-alongside (`benchmarks/results/`, `docs/case-study/`).
 
 ## License
 
