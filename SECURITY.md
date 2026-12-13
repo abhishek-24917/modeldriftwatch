@@ -37,7 +37,19 @@ disclosure; coordinated disclosure is appreciated.
   `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (`1` on Render — one trusted
   proxy hop; default `0` ignores the header entirely, so forged leftmost
   entries cannot mint a fresh bucket, and `modeldriftwatch serve` never
-  trusts forwarded headers locally).
+  trusts forwarded headers locally). IPv6 clients are bucketed by /64. If
+  your platform sets a dedicated header (`True-Client-IP`,
+  `CF-Connecting-IP`, …), set `DRIFTWATCH_CLIENT_IP_HEADER` to its name and
+  it takes precedence over XFF.
+- **Verify client-IP derivation on your platform.** Before trusting a proxy
+  count on a new deployment: temporarily set `DRIFTWATCH_DEBUG_CLIENT_IP=true`,
+  send a demo-simulation request carrying a forged XFF, e.g.
+  `curl -H 'X-Forwarded-For: 9.9.9.9, 203.0.113.10' …/simulate`, then read the
+  `client_ip_debug` log line (XFF entry count, direct peer, header presence,
+  derived IP — logged only, never returned). Confirm the derived entry is the
+  one your trusted proxy appended; adjust `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT`
+  (or switch to `DRIFTWATCH_CLIENT_IP_HEADER`) until it matches, then turn
+  debug logging off.
 - **Model upload is off by default.** Pickle/joblib artifacts are stored but
   never loaded (loading them executes arbitrary code). Model-less mode —
   data carrying its own predictions — is the supported default.

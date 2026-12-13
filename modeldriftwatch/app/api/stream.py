@@ -1,7 +1,9 @@
 """Streaming endpoints: background stream manager + SSE, simulation, event history."""
 
 import asyncio
+import ipaddress
 import json
+import logging
 import secrets
 import threading
 import time
@@ -37,6 +39,8 @@ from modeldriftwatch.app.services.streaming.adwin_monitor import (
 from modeldriftwatch.app.services.streaming.manager import StreamManager
 from modeldriftwatch.app.services.streaming.simulator import generate_scenario
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/projects/{project_id}", tags=["stream"])
 
 _MANAGERS: dict[int, StreamManager] = {}
@@ -71,25 +75,64 @@ def _demo_rate_ok(key: str, limit: int) -> bool:
         return True
 
 
+def _bucket_ip(ip: str) -> str:
+    """Rate-limit bucket key for an IP: IPv6 addresses share their /64
+    (privacy-extension addresses must not mint fresh buckets); IPv4 and
+    unparsable values pass through unchanged."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if isinstance(addr, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False).network_address)
+    return ip
+
+
 def _client_ip(request: Request, settings: Settings) -> str:
     """Client IP for rate limiting.
 
-    With DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=N (N>=1), the N rightmost
-    X-Forwarded-For entries were appended by our trusted proxies (Render
-    appends the real client), so the client is the leftmost entry of that
-    trusted segment: entries[len-N]. Entries further left may be forged by
-    the client and are ignored — unlike taking the leftmost entry overall.
-    N=0 (default, incl. local `serve`) never trusts the header.
+    Precedence: (1) DRIFTWATCH_CLIENT_IP_HEADER when set (platform header
+    such as True-Client-IP / CF-Connecting-IP, first value); (2) X-Forwarded
+    -For under DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=N — the client is
+    the leftmost entry of the rightmost N entries appended by trusted
+    proxies, forged entries further left ignored; (3) direct peer.
+    N=0 (default, incl. local `serve`) never trusts XFF. IPv6 results are
+    bucketed by /64. With DRIFTWATCH_DEBUG_CLIENT_IP=true, derivation
+    diagnostics are logged (never returned in any response).
     """
     peer = request.client.host if request.client else "unknown"
-    count = settings.forwarded_trusted_proxy_count
-    if count <= 0:
-        return peer
-    forwarded = request.headers.get("x-forwarded-for", "")
-    entries = [p.strip() for p in forwarded.split(",") if p.strip()]
-    if not entries:
-        return peer
-    return entries[max(0, len(entries) - count)]
+    headers = request.headers
+    forwarded = headers.get("x-forwarded-for", "")
+    xff_entries = [p.strip() for p in forwarded.split(",") if p.strip()]
+
+    derived = peer
+    source = "peer"
+    if settings.client_ip_header:
+        raw = headers.get(settings.client_ip_header, "")
+        first = raw.split(",")[0].strip() if raw else ""
+        if first:
+            derived = first
+            source = f"header:{settings.client_ip_header}"
+    if source == "peer" and settings.forwarded_trusted_proxy_count > 0 and xff_entries:
+        count = settings.forwarded_trusted_proxy_count
+        derived = xff_entries[max(0, len(xff_entries) - count)]
+        source = "x-forwarded-for"
+
+    bucketed = _bucket_ip(derived)
+    if settings.debug_client_ip:
+        logger.info(
+            "client_ip_debug source=%s derived=%s bucket=%s peer=%s xff_entries=%d "
+            "true_client_ip_present=%s cf_connecting_ip_present=%s trusted_proxy_count=%d",
+            source,
+            derived,
+            bucketed,
+            peer,
+            len(xff_entries),
+            "true-client-ip" in headers,
+            "cf-connecting-ip" in headers,
+            settings.forwarded_trusted_proxy_count,
+        )
+    return bucketed
 
 
 def _valid_key(request: Request, settings: Settings) -> bool:
