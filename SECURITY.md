@@ -32,8 +32,12 @@ disclosure; coordinated disclosure is appreciated.
   per client IP per hour (`DRIFTWATCH_DEMO_SIMULATION_RATE_LIMIT_PER_HOUR`,
   controls get a separate larger bucket), capped at 20,000 rows, and only on
   the seeded demo project (`demo-electricity`). Every other write still
-  requires the API key. Client IP honors `X-Forwarded-For` only when the
-  peer is trusted via `DRIFTWATCH_FORWARDED_ALLOW_IPS` (`*` on Render).
+  requires the API key. Rate-limit client IP comes from the rightmost
+  trusted segment of `X-Forwarded-For`, controlled solely by
+  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (`1` on Render — one trusted
+  proxy hop; default `0` ignores the header entirely, so forged leftmost
+  entries cannot mint a fresh bucket, and `modeldriftwatch serve` never
+  trusts forwarded headers locally).
 - **Model upload is off by default.** Pickle/joblib artifacts are stored but
   never loaded (loading them executes arbitrary code). Model-less mode —
   data carrying its own predictions — is the supported default.

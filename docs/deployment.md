@@ -87,5 +87,7 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
   with `DRIFTWATCH_DATABASE_URL` set (SQLite works for local/demo use).
 - Public-demo simulation: set `DRIFTWATCH_DEMO_SIMULATION=true` to allow
   unauthenticated, rate-limited stream/simulate calls on the seeded demo
-  project only (see `SECURITY.md`); `DRIFTWATCH_FORWARDED_ALLOW_IPS=*` on
-  Render so per-IP limits key on the real client behind the proxy.
+  project only (see `SECURITY.md`); `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=1`
+  on Render so per-IP limits key on the real client appended by Render's one
+  trusted proxy hop (forged leftmost XFF entries are ignored; local `serve`
+  defaults to `0` = header ignored).

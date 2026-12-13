@@ -113,7 +113,10 @@ Public-demo model: the hosted demo is seeded and explorable read-only by
 default. With `DRIFTWATCH_DEMO_SIMULATION=true` (enabled on the Render demo),
 anonymous visitors may also run the rate-limited stream simulator
 (`stream/start`, `simulate`, and their controls) — every other write still
-requires the API key. The UI says so in its 401 messages.
+requires the API key. The UI says so in its 401 messages. Rate-limit
+client IPs derive from the rightmost trusted `X-Forwarded-For` segment via
+`DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (default `0` = header ignored;
+Render sets `1`), so forged leftmost entries cannot spoof a fresh bucket.
 
 ## Architecture
 

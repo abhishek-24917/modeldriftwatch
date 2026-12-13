@@ -108,11 +108,12 @@ def _serve(host: str, port: int) -> int:
             file=sys.stderr,
         )
         return 1
-    # Behind Render's proxy, trust X-Forwarded-For so request.client.host is
-    # the real client (used by demo rate limiting). Override via env if your
-    # proxy chain differs; "*" trusts any upstream hop (single-proxy deploys).
-    forwarded = os.environ.get("FORWARDED_ALLOW_IPS", "*")
-    uvicorn.run("modeldriftwatch.app.main:app", host=host, port=port, forwarded_allow_ips=forwarded)
+    # Never let uvicorn rewrite the client from X-Forwarded-For: its
+    # leftmost-entry handling is spoofable. The app derives the rate-limit
+    # client IP itself from the rightmost trusted segment, controlled by
+    # DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT (default 0 = ignore the
+    # header entirely, the safe local default; Render sets 1).
+    uvicorn.run("modeldriftwatch.app.main:app", host=host, port=port, proxy_headers=False)
     return 0
 
 
