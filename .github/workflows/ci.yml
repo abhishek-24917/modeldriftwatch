@@ -104,26 +104,23 @@ jobs:
           specs = (
               data["project"]["dependencies"]
               + data["project"]["optional-dependencies"]["server"]
-              # Unit tests exercise river/lightgbm adapters, so their floors
-              # are pinned too (evidently is imported lazily and untested here).
+              # All optional extras are pinned at their floors: the unit
+              # suite exercises river/lightgbm adapters, and the reports
+              # extra (evidently) gets an explicit import smoke below.
+              # No numpy/scipy overrides: pyproject's declared floors were
+              # raised to the oldest combination compatible with river
+              # 0.27.0 (numpy>=2.2.5, scipy>=1.14.1), so declared == tested.
               + data["project"]["optional-dependencies"]["streaming"]
               + data["project"]["optional-dependencies"]["challengers"]
+              + data["project"]["optional-dependencies"]["reports"]
               + [s for s in data["project"]["optional-dependencies"]["dev"] if s.startswith("pytest")]
           )
-          # river 0.27.0 (streaming/challengers floor) requires
-          # numpy>=2.2.5 and scipy>=1.14.1,<2 in its own metadata, so the
-          # declared numpy/scipy floors cannot co-exist with those extras at
-          # exact pins (CI resolver conflict, run 49077544010). Pin the
-          # oldest combination the resolver accepts for those two; the
-          # declared floors remain valid for base/server installs.
-          overrides = {"numpy": "2.2.5", "scipy": "1.14.1"}
           lines = []
           for spec in specs:
               namever, _, marker = spec.partition(";")
               name, _, rest = namever.partition(">=")
               floor = rest.split(",")[0].strip()
               pkg = name.strip().split("[")[0]
-              floor = overrides.get(pkg, floor)
               line = f"{pkg}=={floor}"
               if marker:
                   line += f";{marker}"
@@ -131,10 +128,14 @@ jobs:
           open("floors.txt", "w").write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
-      - name: Install floors (server+streaming+challengers constrained to declared floors)
+      - name: Install floors (all extras constrained to declared floors)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[server,streaming,challengers]" pytest -c floors.txt
+          pip install -e ".[all]" pytest -c floors.txt
+      - name: Evidently imports at floor versions
+        # The reports extra is otherwise lazy; this at least proves the
+        # pinned evidently + transitive set imports on this Python.
+        run: python -c "import evidently; print('evidently', evidently.__version__)"
       - name: Smoke tests at floor versions
         # Full unit suite at exact floor pins, DeprecationWarnings visible
         # under the repo's warning-as-error policy (pyproject filterwarnings).
@@ -150,6 +151,8 @@ jobs:
         run: docker images modeldriftwatch:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}'
       - name: Report layer sizes (docker history)
         run: docker history --format '{{.Size}} {{.CreatedBy}}' modeldriftwatch:ci | head -25
+      - name: Report largest venv packages
+        run: docker run --rm --entrypoint sh modeldriftwatch:ci -c "du -sm /opt/venv/lib/python3.12/site-packages/* 2>/dev/null | sort -rn | head -25"
       - name: Measure peak RAM under seeded demo load
         run: |
           python3 - <<'PY'
