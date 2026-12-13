@@ -54,7 +54,13 @@ server = [
     "sqlalchemy>=2.0.16,<3",
     "alembic>=1.13,<2",
     "psycopg[binary]>=3.1.12,<4",
-    "python-multipart>=0.0.9,<0.1",
+    # 0.0.15 is the first verified line whose `multipart` package shim defers
+    # to a sibling defnull `multipart.py` when present (the evidently/litestar
+    # stack ships one with MultipartSegment); at 0.0.9 the two distributions'
+    # same-named top-level module collide and evidently fails to import
+    # (floors job, run 49084840122). Wheel-inspected: shim absent in 0.0.12,
+    # present in 0.0.15.
+    "python-multipart>=0.0.15,<0.1",
 ]
 # Optional heavy ML extras (ADR-012). Core drift/performance/recommendation
 # works on a base install; these libraries are imported lazily and raise a
