@@ -169,6 +169,46 @@ def test_monitors_skip_unusable_values() -> None:
     assert errors.update("bad", 1.0, 2) == []
 
 
+def test_ingestion_memory_bounded_after_1m_rows() -> None:
+    """Retention ring buffer + bounded queue: after 1M pushed rows the
+    in-memory retained set stays at the configured cap while the processed
+    counter reflects every row. Empty-feature processor keeps this fast;
+    queue/retention accounting is what is under test."""
+    import pandas as pd
+
+    processor = StreamProcessor(feature_monitor=FeatureADWINMonitor([]), error_monitor=None)
+    manager = StreamManager(
+        processor,
+        pd.DataFrame(columns=["x"]),
+        source="ingestion",
+        row_queue_maxsize=1_000,
+        max_retained_rows=1_000,
+    )
+
+    async def drive() -> None:
+        manager.start()
+        pushed = 0
+        while pushed < 1_000_000:
+            chunk = [{"x": 1.0}] * 1_000
+            try:
+                await manager.push_rows(chunk)
+                pushed += len(chunk)
+            except asyncio.QueueFull:
+                await asyncio.sleep(0)
+        for _ in range(1200):
+            if manager.snapshot()["n_rows"] >= 1_000_000:
+                break
+            await asyncio.sleep(0.05)
+        await manager.stop()
+
+    asyncio.run(drive())
+    snap = manager.snapshot()
+    assert snap["n_rows"] == 1_000_000
+    assert len(manager._records) == 1_000  # ring buffer at cap, not 1M
+    assert manager.retained_start_index == 1_000_000 - 1_000
+    assert len(manager.record_frame()) == 1_000
+
+
 def test_manager_pause_resume_stop() -> None:
     sim = generate_scenario("sudden_covariate", seed=5, n_rows=200)
     processor = StreamProcessor(

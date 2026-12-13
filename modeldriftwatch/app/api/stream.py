@@ -338,6 +338,8 @@ async def start_stream(
             pd.DataFrame(columns=list(schema.keys())),
             on_event=_event_to_row(factory, project_id),
             source="ingestion",
+            row_queue_maxsize=settings.stream_row_queue_maxsize,
+            max_retained_rows=settings.stream_max_retained_rows,
         )
         _MANAGERS[project_id] = manager
         manager.start()
@@ -403,7 +405,17 @@ async def push_stream_rows(
         )
     records = payload.records()
     _validate_pushed_rows(records, _project_schema(db, project_id))
-    accepted = await manager.push_rows(records)
+    try:
+        accepted = await manager.push_rows(records)
+    except asyncio.QueueFull:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "Ingestion queue is full (stream is processing pushed rows more "
+                "slowly than they arrive); retry after a short pause."
+            ),
+            headers={"Retry-After": "1"},
+        ) from None
     snap = manager.snapshot()
     return StreamRowsOut(
         accepted=accepted,
@@ -515,12 +527,17 @@ def stream_series(project_id: int, db: Annotated[Session, Depends(get_db)]) -> d
         values = pd.to_numeric(frame[col], errors="coerce")
         rolled = values.rolling(window=max(5, step * 10), min_periods=1).mean()
         series[col] = [(None if pd.isna(v) else float(v)) for v in rolled.iloc[::step].tolist()]
+    # Output is capped: series points downsampled to ~500, indices are true
+    # stream indices within the retained window, and event markers are
+    # limited to the retained window (most recent 500).
+    offset = manager.retained_start_index if manager.source == "ingestion" else 0
+    visible_events = [e for e in manager.events if e.index >= offset][-500:]
     return {
         "status": manager.status,
         "step": step,
-        "indices": list(range(0, len(frame), step)),
+        "indices": list(range(offset, offset + len(frame), step)),
         "series": series,
-        "events": [_event_payload(e) for e in manager.events],
+        "events": [_event_payload(e) for e in visible_events],
         "injections": manager.injections,
     }
 
