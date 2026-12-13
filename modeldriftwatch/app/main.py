@@ -9,7 +9,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, MutableMapping
+from collections.abc import AsyncIterator, Mapping, MutableMapping
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -209,10 +209,17 @@ def configure_logging() -> None:
     root.setLevel(logging.INFO)
 
 
-def _error_response(status_code: int, code: str, message: str, request_id: str) -> JSONResponse:
+def _error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    request_id: str,
+    headers: dict[str, str] | Mapping[str, str] | None = None,
+) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
         content={"error": {"code": code, "message": message, "request_id": request_id}},
+        headers=headers,
     )
 
 
@@ -315,7 +322,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
         code = "http_error" if exc.status_code < 500 else "internal_error"
         message = exc.detail if isinstance(exc.detail, str) else "Request failed."
-        return _error_response(exc.status_code, code, message, request_id)
+        return _error_response(exc.status_code, code, message, request_id, headers=exc.headers)
 
     from modeldriftwatch.app.optional import OptionalDependencyError
 

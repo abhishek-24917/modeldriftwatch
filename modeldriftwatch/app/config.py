@@ -111,6 +111,16 @@ class Settings(BaseSettings):
     demo_simulation_rate_limit_per_hour: int = Field(
         default=30, description="Max demo simulation starts per client IP per hour."
     )
+    stream_row_queue_maxsize: int = Field(
+        default=10_000,
+        ge=1,
+        description="Max unprocessed pushed rows buffered per ingestion stream; pushes beyond this get 429 + Retry-After.",
+    )
+    stream_max_retained_rows: int = Field(
+        default=50_000,
+        ge=1,
+        description="Ring-buffer retention for pushed rows served by /stream/series; older rows are dropped (events still persist in DB).",
+    )
     forwarded_trusted_proxy_count: int = Field(
         default=0,
         ge=0,

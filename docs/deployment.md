@@ -39,6 +39,20 @@ heavier reports than the demo can exceed this — peak scales with frame size.
 The optional libraries are imported lazily, so idle RSS does not include
 river/evidently/lightgbm.
 
+## Ingestion stream memory ceiling
+
+Live ingestion streams are in-memory per process (single-worker constraint).
+Bounded by settings: the unprocessed-row queue holds at most
+`DRIFTWATCH_STREAM_ROW_QUEUE_MAXSIZE` rows (default 10,000; pushes beyond
+that return 429 with `Retry-After`), and retained rows/events for
+`/stream/series` form a ring buffer of `DRIFTWATCH_STREAM_MAX_RETAINED_ROWS`
+(default 50,000; older rows fall out of the chart window, but detected
+events are persisted to the DB). Detector work runs off the event loop in
+batches of 100. **Unprocessed rows are lost on restart** — only persisted
+events survive. Sizing rule of thumb: ceiling ≈ (queue + retained) rows ×
+per-row dict/frame footprint for your schema width; raise the caps only if
+your container RAM budget accounts for it.
+
 ## Health endpoints
 
 - `/health` is **liveness only** — it returns `{"status":"ok"}` without touching the database (safe for load-balancer liveness probes, useless for detecting a dead DB).

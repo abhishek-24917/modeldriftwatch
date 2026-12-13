@@ -241,7 +241,7 @@ def test_demo_simulation_xff_keying_row_cap_and_project_gate(tmp_path) -> None: 
     _DEMO_HITS.clear()
 
 
-def _reference(client: TestClient, pid: int) -> None:
+def _reference(client: TestClient, pid: int, headers: dict | None = None) -> None:
     import pandas as pd
 
     frame = pd.DataFrame(
@@ -255,6 +255,7 @@ def _reference(client: TestClient, pid: int) -> None:
     resp = client.post(
         f"/api/v1/projects/{pid}/reference",
         files={"file": ("ref.csv", frame.to_csv(index=False).encode(), "text/csv")},
+        headers=headers,
     )
     assert resp.status_code == 201, resp.text
 
@@ -313,6 +314,55 @@ def test_ingestion_stream_push_rows_produces_events(client: TestClient) -> None:
         f"/api/v1/projects/{pid}/stream/rows", json={"rows": [{"temperature": 1.0}]}
     )
     assert after_stop.status_code == 409, after_stop.text
+
+
+def test_ingestion_queue_full_returns_429_with_retry_after(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    _DEMO_HITS.clear()
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'qfull.db'}",
+        storage_dir=tmp_path / "storage",
+        api_key="k",
+        auth_disabled=False,
+        stream_row_queue_maxsize=5,
+        allow_model_upload=False,
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+    key = {"X-API-Key": "k"}
+    with TestClient(app) as c:
+        pid = c.post(
+            "/api/v1/projects",
+            json={"name": "qfull-project", "task_type": "regression"},
+            headers=key,
+        ).json()["id"]
+        _reference(c, pid, headers=key)
+        started = c.post(
+            f"/api/v1/projects/{pid}/stream/start",
+            json={"source": "ingestion"},
+            headers=key,
+        )
+        assert started.status_code == 201, started.text
+        try:
+            assert c.post(f"/api/v1/projects/{pid}/stream/pause", headers=key).status_code == 200
+            # One push larger than the whole bounded queue fails atomically.
+            rows = [{"temperature": 20.0, "prediction": 10.0, "target": 10.0, "grp": "a"}] * 6
+            resp = c.post(f"/api/v1/projects/{pid}/stream/rows", json={"rows": rows}, headers=key)
+            assert resp.status_code == 429, resp.text
+            assert resp.headers.get("retry-after") == "1"
+            # A push within capacity is accepted while paused (queued).
+            ok = c.post(
+                f"/api/v1/projects/{pid}/stream/rows",
+                json={"rows": rows[:5]},
+                headers=key,
+            )
+            assert ok.status_code == 202, ok.text
+        finally:
+            c.post(f"/api/v1/projects/{pid}/stream/resume", headers=key)
+            c.post(f"/api/v1/projects/{pid}/stream/stop", headers=key)
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
 
 
 def test_push_rows_without_ingestion_stream_409(client: TestClient) -> None:
