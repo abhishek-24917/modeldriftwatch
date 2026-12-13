@@ -16,8 +16,8 @@ report builder degrades to `"available": false` for the Evidently appendix.
 
 ## Measured footprint (2026-12-11, honest limits)
 
-- **Docker image size: 1.23 GB slim** (`[server,streaming,challengers]`, no Evidently stack) — measured 2026-12-12 by the CI `docker-build` job on run 49021755381 (`docker images modeldriftwatch:ci`), confirmed 1.23 GB on run 49076391759. The full `.[all]` image measured 1.53 GB (run 48779538521). Re-measure locally with `docker build -t modeldriftwatch . && docker images modeldriftwatch`.
-- **Layer breakdown (`docker history`, run 49076391759)**: the `/opt/venv` copy is the dominant layer at **846 MB** (~69% of the image); the `python:3.12-slim` base contributes ~134 MB (87.7 MB Debian base + 41.4 MB Python install + 4.9 MB apt layer); everything else (app code, `benchmarks/results` 520 kB, `scripts` 24.6 kB, user/data setup) is under 1 MB combined. Any meaningful size cut must therefore come from the slim extras/`requirements-slim.lock` contents (the venv), not from the base image or app copies — e.g. dropping `challengers` (LightGBM/River) from the slim lock would be the lever, at the cost of the challenger endpoints degrading to 503 (see Install shapes above).
+- **Docker image size: 837 MB slim** (`[server,streaming,challengers]`, no Evidently stack, no plotly) — measured 2026-12-13 by CI run 49086300769 after the cuts below; previously 1.23 GB (runs 49021755381 / 49076391759). The full `.[all]` image measured 1.53 GB before these cuts (run 48779538521; not re-measured). Re-measure locally with `docker build -t modeldriftwatch . && docker images modeldriftwatch`.
+- **Layer breakdown (`docker history`, run 49076391759; venv now 504 MB, run 49086300769)**: the `/opt/venv` copy was the dominant layer at **846 MB** (~69% of the image); the `python:3.12-slim` base contributes ~134 MB; everything else is under 1 MB combined. Per-package sizes inside the venv (CI `du` report, before → after cuts): plotly 187 MB → **dropped from the slim lock** (it only renders report chart fragments; reports now degrade to fragment-less HTML when plotly is absent, pip installs still carry it via core deps), pyarrow 149 → 143 MB (kept: Parquet is the storage format), scipy 109+30 → 78+30 MB, pandas 75 → 39 MB, scikit-learn 51 → 36 MB, numpy 43+23 → 27+23 MB (test-suite pruning in the builder accounts for the drops), sqlalchemy 28 MB, river 11 MB, lightgbm 10 MB. The builder also uninstalls pip (~14 MB). Remaining dominators are the core math/storage stack (pyarrow/scipy/pandas/numpy/sklearn ≈ 340 MB of the 504 MB venv); cutting further means dropping features (e.g. `challengers`), not fat.
 - **Idle RAM (local proxy, not Docker): ~215 MB working set** for the uvicorn
   process tree (base install, SQLite, `/health` only, Python 3.13.7, Windows).
   Measured by launching uvicorn from a base-only venv, waiting for `/health`,
@@ -34,7 +34,7 @@ report builder degrades to `"available": false` for the Evidently appendix.
 
 **Does it fit a 512 MB free tier?** For the seeded-demo workload, **yes,
 measured**: peaks of 206–287 MB in Docker leave roughly half the tier free
-(the 1.23 GB slim image size is disk, not RAM). Honest caveat: much larger batches or
+(the 837 MB slim image size is disk, not RAM; latest CI peak 180 MB, run 49086300769). Honest caveat: much larger batches or
 heavier reports than the demo can exceed this — peak scales with frame size.
 The optional libraries are imported lazily, so idle RSS does not include
 river/evidently/lightgbm.
