@@ -27,10 +27,15 @@ services:
         value: "false"
       - key: DRIFTWATCH_DEMO_SIMULATION
         value: "true"
-      # One trusted proxy hop (Render edge) appends the real client IP to
-      # X-Forwarded-For; forged leftmost entries are ignored by the app.
+      # Client-IP derivation (verified on the live demo 2026-12-13): Render's
+      # X-Forwarded-For chain ends in an internal 10.x hop, so a proxy count of
+      # 1 keyed every visitor to that one internal IP. CF-Connecting-IP instead
+      # carries the real client (Render's edge blocks client-supplied values
+      # with 403). The XFF fallback count stays 0 = XFF never trusted.
+      - key: DRIFTWATCH_CLIENT_IP_HEADER
+        value: "CF-Connecting-IP"
       - key: DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT
-        value: "1"
+        value: "0"
       - key: DRIFTWATCH_SEED_DEMO
         value: "true"
       - key: DRIFTWATCH_DATABASE_URL

@@ -101,17 +101,22 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
   with `DRIFTWATCH_DATABASE_URL` set (SQLite works for local/demo use).
 - Public-demo simulation: set `DRIFTWATCH_DEMO_SIMULATION=true` to allow
   unauthenticated, rate-limited stream/simulate calls on the seeded demo
-  project only (see `SECURITY.md`); `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=1`
-  on Render so per-IP limits key on the real client appended by Render's one
-  trusted proxy hop (forged leftmost XFF entries are ignored; local `serve`
-  defaults to `0` = header ignored). On a new platform, verify before
-  trusting: set `DRIFTWATCH_DEBUG_CLIENT_IP=true`, send a demo request with a
-  forged `X-Forwarded-For`, and read the `client_ip_debug` log line to confirm
-  which entry is derived as the real client (see `SECURITY.md`); if your
-  platform sets `True-Client-IP`/`CF-Connecting-IP`, prefer
-  `DRIFTWATCH_CLIENT_IP_HEADER` instead — but only for a header your platform
-  overwrites on every request: if clients can send it through unchanged it is
-  forgeable. `True-Client-IP` is only reliable on Cloudflare plans that set
-  it, and `CF-Connecting-IP` only if the origin is reachable solely through
-  Cloudflare. Invalid-IP header values are ignored (XFF, then peer, fallback).
-  IPv6 clients bucket by /64.
+  project only (see `SECURITY.md`). On Render the demo sets
+  `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` and
+  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=0` (see `render.yaml`): verified
+  on the live demo 2026-12-13, Render's XFF chain ends in an internal `10.x`
+  hop (5 entries when 2 were forged), so any proxy count keyed every visitor
+  to that one internal IP, while `CF-Connecting-IP` derived the real client
+  and Render's edge 403s client-supplied values. If the header is missing,
+  derivation falls back to the proxy-count logic and then the direct peer —
+  on Render that fallback may put all visitors in one shared bucket. On a
+  new platform, verify before trusting: set `DRIFTWATCH_DEBUG_CLIENT_IP=true`,
+  send a demo request with a forged `X-Forwarded-For`, and read the
+  `client_ip_debug` log line to confirm which entry is derived as the real
+  client (see `SECURITY.md`). Only use `DRIFTWATCH_CLIENT_IP_HEADER` for a
+  header your platform overwrites or blocks on every request: if clients can
+  send it through unchanged it is forgeable. `True-Client-IP` is only reliable
+  on Cloudflare plans that set it, and `CF-Connecting-IP` only if the origin
+  is reachable solely through Cloudflare. Invalid-IP header values are
+  ignored (XFF, then peer, fallback). IPv6 clients bucket by /64. Local
+  `serve` defaults to `0` = XFF ignored.

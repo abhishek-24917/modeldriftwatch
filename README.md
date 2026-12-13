@@ -121,9 +121,13 @@ default. With `DRIFTWATCH_DEMO_SIMULATION=true` (enabled on the Render demo),
 anonymous visitors may also run the rate-limited stream simulator
 (`stream/start`, `simulate`, and their controls) — every other write still
 requires the API key. The UI says so in its 401 messages. Rate-limit
-client IPs derive from the rightmost trusted `X-Forwarded-For` segment via
-`DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (default `0` = header ignored;
-Render sets `1`), so forged leftmost entries cannot spoof a fresh bucket.
+client IP on the Render demo comes from `CF-Connecting-IP`
+(`DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP`, verified on the live demo
+2026-12-13: it derived the real client ignoring a forged `X-Forwarded-For`,
+and Render's edge returns 403 to client-supplied values). XFF proxy counting
+(`DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT`, default `0`) is only a fallback
+there — Render's XFF chain ends in an internal hop, so counting would key
+every visitor to one shared bucket. See `SECURITY.md`.
 
 ## Architecture
 

@@ -110,9 +110,10 @@ def _serve(host: str, port: int) -> int:
         return 1
     # Never let uvicorn rewrite the client from X-Forwarded-For: its
     # leftmost-entry handling is spoofable. The app derives the rate-limit
-    # client IP itself from the rightmost trusted segment, controlled by
-    # DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT (default 0 = ignore the
-    # header entirely, the safe local default; Render sets 1).
+    # client IP itself (DRIFTWATCH_CLIENT_IP_HEADER first, then the rightmost
+    # trusted XFF segment via DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT).
+    # Local default trusts neither; Render sets the count to 0 and uses
+    # CF-Connecting-IP (its XFF chain ends in an internal hop).
     uvicorn.run("modeldriftwatch.app.main:app", host=host, port=port, proxy_headers=False)
     return 0
 

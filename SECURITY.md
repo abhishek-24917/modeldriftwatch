@@ -32,21 +32,36 @@ disclosure; coordinated disclosure is appreciated.
   per client IP per hour (`DRIFTWATCH_DEMO_SIMULATION_RATE_LIMIT_PER_HOUR`,
   controls get a separate larger bucket), capped at 20,000 rows, and only on
   the seeded demo project (`demo-electricity`). Every other write still
-  requires the API key. Rate-limit client IP comes from the rightmost
-  trusted segment of `X-Forwarded-For`, controlled solely by
-  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (`1` on Render — one trusted
-  proxy hop; default `0` ignores the header entirely, so forged leftmost
-  entries cannot mint a fresh bucket, and `modeldriftwatch serve` never
-  trusts forwarded headers locally). IPv6 clients are bucketed by /64. If
-  your platform sets a dedicated header (`True-Client-IP`,
-  `CF-Connecting-IP`, …), set `DRIFTWATCH_CLIENT_IP_HEADER` to its name and
-  it takes precedence over XFF. **Warning:** only do this for a header your
-  platform *overwrites on every request* — if clients can send it through
-  unchanged, it is forgeable and worse than XFF counting. Cloudflare's
-  `True-Client-IP` is only reliable on plans that set it, and
-  `CF-Connecting-IP` only if your origin cannot be reached except through
-  Cloudflare. (Values that are not valid IP addresses are ignored and
-  derivation falls back to XFF, then the direct peer.)
+  requires the API key. Rate-limit client IP derivation, in precedence
+  order: (1) `DRIFTWATCH_CLIENT_IP_HEADER` when set and carrying a valid IP;
+  (2) the rightmost trusted segment of `X-Forwarded-For` via
+  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT` (default `0` ignores XFF
+  entirely, so forged leftmost entries cannot mint a fresh bucket, and
+  `modeldriftwatch serve` never trusts forwarded headers locally);
+  (3) the direct peer. IPv6 clients are bucketed by /64. If your platform
+  sets a dedicated header (`True-Client-IP`, `CF-Connecting-IP`, …), set
+  `DRIFTWATCH_CLIENT_IP_HEADER` to its name and it takes precedence over XFF.
+  **Warning:** only do this for a header your platform *overwrites or blocks
+  on every request* — if clients can send it through unchanged, it is
+  forgeable and worse than XFF counting. Cloudflare's `True-Client-IP` is
+  only reliable on plans that set it, and `CF-Connecting-IP` only if your
+  origin cannot be reached except through Cloudflare. Values that are not
+  valid IP addresses are ignored and derivation falls back as above. **If
+  the configured header is missing, derivation falls back to the proxy-count
+  logic and then the direct peer — on Render that fallback can put every
+  visitor in one shared bucket** (see verification below), so treat a
+  missing header as an outage of per-client limiting, not a safe default.
+- **Verified on the live Render demo (2026-12-13, debug logging on).**
+  `X-Forwarded-For` arrived with 5 entries on a request that sent 2 forged
+  ones, and the last entry was an internal `10.x` address — so
+  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=1` keyed every visitor to that one
+  internal IP (a single shared bucket). With
+  `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` instead, derivation used the
+  real client IP (`source=header:CF-Connecting-IP`) and ignored the forged
+  XFF; a request supplying its own `CF-Connecting-IP` was rejected 403 by
+  Render's edge before reaching the app. The Render demo therefore sets
+  `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` and
+  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=0` (see `render.yaml`).
 - **Verify client-IP derivation on your platform.** Before trusting a proxy
   count on a new deployment: temporarily set `DRIFTWATCH_DEBUG_CLIENT_IP=true`,
   send a demo-simulation request carrying a forged XFF, e.g.
