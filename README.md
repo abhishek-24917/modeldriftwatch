@@ -204,10 +204,17 @@ fire RETRAIN without a validated remedy — evidence says "sick champion", not
 yet "better model", and the copy recommends running a challenger before
 promoting anything. Both real streams above are R4b-shaped: retrain-on-window
 baselines do not beat the frozen model on either (Elec2 0.722 vs 0.733;
-INSECTS 0.484 vs 0.551). A synthetic abrupt concept-flip control
-(`docs/case-study/synthetic_recovery.py`) shows the R4a regime — post-shift
-retrain-on-window 0.632 vs frozen 0.127, with no gain pre-shift (0.868 vs
-0.871) where nothing changed. Full numbers: `docs/case-study.md`.
+INSECTS 0.484 vs 0.551).
+
+Two hand-built synthetic controls (not real data) pin the engine's behavior
+end to end in `tests/integration/test_synthetic_controls.py`. An abrupt
+concept flip on stationary features (`docs/case-study/synthetic_recovery.py`:
+offline retrain-on-window 0.632 vs frozen 0.127 post-shift, no gain pre-shift
+0.868 vs 0.871) never fires dataset drift, so through the real engine it
+reaches **R5 (INVESTIGATE)** — degradation without drift, correctly *not*
+RETRAIN. Only the second control — covariate drift **and** a concept change,
+with a real LightGBM/River challenger beating the frozen predictions —
+reaches **R4a**. Full numbers: `docs/case-study.md`.
 
 Reproducible via `python docs/case-study/run_case_study.py` and
 `run_insects.py`; raw outputs and figures in `docs/case-study/`.

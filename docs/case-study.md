@@ -135,8 +135,8 @@ Findings:
   after a temperature jump. Mechanism: the temperature shift moves each
   species' wingbeat features into other classes' regions, so the frozen
   classifier is *systematically* wrong — worse than guessing.
-- **Synthetic control where retraining clearly wins**
-  (`docs/case-study/synthetic_recovery.py`, outputs
+- **Synthetic controls (hand-built, not real data).** Offline recovery
+  numbers (`docs/case-study/synthetic_recovery.py`, outputs
   `synthetic_recovery_results.json` + `synthetic_recovery.csv`): stationary
   Gaussian features, abrupt sign-flipped concept at row 20,000
   (`P(y=1)=sigmoid(±3(x1+x2))`). Post-shift, the frozen champion collapses to
@@ -144,11 +144,16 @@ Findings:
   recovery reaches **0.632** (last batch 0.854 vs 0.148; recovery beats frozen
   in 18 of 20 post-shift batches once labels arrive). Pre-shift, where nothing
   changed, recovery earns nothing (0.868 vs frozen 0.871) — retraining is not
-  free upside, it is the validated remedy *when the concept actually moved*.
-  This is the evidence shape behind the engine's two RETRAIN tiers: R4a
-  (validated — a challenger/retrain has beaten the frozen model, as here)
-  vs R4b (unvalidated — degradation measured, no validated remedy yet, as on
-  Elec2/INSECTS).
+  free upside, it is the remedy *when the concept actually moved*.
+  **What the real recommendation engine does with this scenario is different:**
+  features are stationary by construction, so dataset drift never fires, and
+  the degradation lands on **R5 (INVESTIGATE)** — verified end to end in
+  `tests/integration/test_synthetic_controls.py`. R4a (validated RETRAIN) is
+  demonstrated only by the second hand-built control in the same file:
+  covariate drift **and** a concept flip, where a real-framework challenger
+  (LightGBM) beats the frozen predictions — that combination reaches
+  `R4a_drift_degraded_challenger_validated`. Elec2/INSECTS remain R4b-shaped
+  (degradation measured, no challenger has beaten frozen).
 - **Retraining on a recent window does not recover either real stream.**
   Elec2: recovery ≈ frozen on average (0.722 vs 0.733), better only on the
   last batch. INSECTS: recovery is *worse* than frozen (0.484 vs 0.551) —

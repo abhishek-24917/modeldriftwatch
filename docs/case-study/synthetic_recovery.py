@@ -10,8 +10,10 @@ is stationary by construction and only the concept flips abruptly:
 
 A frozen model trained pre-shift is then systematically wrong post-shift,
 while the delay-batched retrain-on-window recovery model re-learns the
-flipped concept once post-shift labels arrive — the regime where the
-recommendation engine's R4a (challenger-validated) tier is expected.
+flipped concept once post-shift labels arrive. Note: through the real
+recommendation engine this stationary-feature scenario reaches R5
+(INVESTIGATE) — degradation without dataset drift — not R4a; see
+tests/integration/test_synthetic_controls.py (hand-built control).
 
 Outputs: synthetic_recovery_results.json next to this script; per-batch
 curve in synthetic_recovery.csv. Run: python docs/case-study/synthetic_recovery.py
