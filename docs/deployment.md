@@ -105,9 +105,11 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
   `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` and
   `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=0` (see `render.yaml`): verified
   on the live demo 2026-12-13, Render's XFF chain ends in an internal `10.x`
-  hop (5 entries when 2 were forged), so any proxy count keyed every visitor
-  to that one internal IP, while `CF-Connecting-IP` derived the real client
-  and Render's edge 403s client-supplied values. If the header is missing,
+  hop (5 entries when 2 were forged), so a proxy count of 1 keyed every
+  visitor to that one internal IP (larger counts were not tested), while
+  `CF-Connecting-IP` derived the real client and a request that supplied its
+  own `CF-Connecting-IP` got a 403 (apparently from Render's edge, before
+  reaching the app). If the header is missing,
   derivation falls back to the proxy-count logic and then the direct peer —
   on Render that fallback may put all visitors in one shared bucket. On a
   new platform, verify before trusting: set `DRIFTWATCH_DEBUG_CLIENT_IP=true`,

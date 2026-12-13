@@ -29,9 +29,11 @@ services:
         value: "true"
       # Client-IP derivation (verified on the live demo 2026-12-13): Render's
       # X-Forwarded-For chain ends in an internal 10.x hop, so a proxy count of
-      # 1 keyed every visitor to that one internal IP. CF-Connecting-IP instead
-      # carries the real client (Render's edge blocks client-supplied values
-      # with 403). The XFF fallback count stays 0 = XFF never trusted.
+      # 1 keyed every visitor to that one internal IP (larger counts were not
+      # tested). CF-Connecting-IP instead carried the real client in that test,
+      # and a request that supplied its own CF-Connecting-IP got a 403
+      # (apparently from Render's edge, before reaching the app). The XFF
+      # fallback count stays 0 = XFF never trusted.
       - key: DRIFTWATCH_CLIENT_IP_HEADER
         value: "CF-Connecting-IP"
       - key: DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT
