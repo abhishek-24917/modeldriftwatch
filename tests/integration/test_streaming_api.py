@@ -195,7 +195,7 @@ def test_demo_simulation_xff_keying_row_cap_and_project_gate(tmp_path) -> None: 
         auth_disabled=False,
         demo_simulation=True,
         demo_simulation_rate_limit_per_hour=1,
-        forwarded_allow_ips="*",
+        forwarded_trusted_proxy_count=1,
         allow_model_upload=False,
     )
     app = create_app(settings)
@@ -327,6 +327,77 @@ def test_ingestion_start_without_schema_422(client: TestClient) -> None:
     resp = client.post(f"/api/v1/projects/{pid}/stream/start", json={"source": "ingestion"})
     assert resp.status_code == 422, resp.text
     assert "feature schema" in resp.text
+
+
+def test_demo_rate_limit_forged_leftmost_xff_keeps_same_bucket(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Trusted-proxy count=1: the real client is the rightmost XFF entry
+    (appended by the trusted proxy); a forged leftmost entry must not mint
+    a fresh rate-limit bucket."""
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    _DEMO_HITS.clear()
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'xff.db'}",
+        storage_dir=tmp_path / "storage",
+        api_key="k",
+        auth_disabled=False,
+        demo_simulation=True,
+        demo_simulation_rate_limit_per_hour=1,
+        forwarded_trusted_proxy_count=1,
+        allow_model_upload=False,
+    )
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+    with TestClient(app) as c:
+        pid = c.post(
+            "/api/v1/projects",
+            json={"name": "demo-electricity", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        payload = {"scenario": "stationary", "seed": 1, "n_rows": 100}
+        # Forged leftmost, real (rightmost) client 203.0.113.10.
+        first = {"X-Forwarded-For": "9.9.9.9, 203.0.113.10"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=first).status_code
+            == 200
+        )
+        # Different forged leftmost, same real client: same bucket -> 429.
+        second = {"X-Forwarded-For": "8.8.8.8, 203.0.113.10"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=second).status_code
+            == 429
+        )
+        # Different real client (rightmost): fresh bucket -> 200.
+        third = {"X-Forwarded-For": "8.8.8.8, 203.0.113.11"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=third).status_code
+            == 200
+        )
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
+
+
+def test_demo_rate_limiter_flood_cannot_evict_live_bucket() -> None:
+    """At the 10k-key cap, fresh keys fail closed instead of evicting a
+    legitimate caller's live bucket (which would reset its quota)."""
+    import time
+
+    from modeldriftwatch.app.api import stream as stream_mod
+
+    stream_mod._DEMO_HITS.clear()
+    now = time.time()
+    legit = "simulation:legit"
+    assert stream_mod._demo_rate_ok(legit, 2) is True
+    for i in range(stream_mod._DEMO_MAX_KEYS - 1):
+        stream_mod._DEMO_HITS[f"simulation:flood-{i}"] = [now]
+    # Table full of live keys: a brand-new key is rejected, nothing evicted.
+    assert stream_mod._demo_rate_ok("simulation:brand-new", 2) is False
+    assert "simulation:brand-new" not in stream_mod._DEMO_HITS
+    assert legit in stream_mod._DEMO_HITS
+    # The legitimate bucket kept its count: second hit passes, third is denied.
+    assert stream_mod._demo_rate_ok(legit, 2) is True
+    assert stream_mod._demo_rate_ok(legit, 2) is False
+    stream_mod._DEMO_HITS.clear()
 
 
 def test_demo_rate_limiter_evicts_stale_keys() -> None:

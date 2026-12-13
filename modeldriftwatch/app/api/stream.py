@@ -53,13 +53,15 @@ def _demo_rate_ok(key: str, limit: int) -> bool:
     now = time.time()
     with _DEMO_LOCK:
         # Evict stale IPs (all hits expired) and cap total tracked keys.
+        # Live (non-expired) buckets are NEVER evicted to make room: a flood
+        # of fresh keys must not reset a legitimate caller's quota. At
+        # capacity, new keys fail closed (rejected until entries expire).
         for stale_key in [
             k for k, hits in _DEMO_HITS.items() if all(now - t >= 3600 for t in hits)
         ]:
             del _DEMO_HITS[stale_key]
-        while len(_DEMO_HITS) >= _DEMO_MAX_KEYS and key not in _DEMO_HITS:
-            oldest = min(_DEMO_HITS, key=lambda k: max(_DEMO_HITS[k], default=0))
-            del _DEMO_HITS[oldest]
+        if key not in _DEMO_HITS and len(_DEMO_HITS) >= _DEMO_MAX_KEYS:
+            return False
         hits = [t for t in _DEMO_HITS.get(key, []) if now - t < 3600]
         if len(hits) >= limit:
             _DEMO_HITS[key] = hits
@@ -70,18 +72,24 @@ def _demo_rate_ok(key: str, limit: int) -> bool:
 
 
 def _client_ip(request: Request, settings: Settings) -> str:
-    """Client IP for rate limiting, honoring X-Forwarded-For only when the
-    direct peer is trusted via DRIFTWATCH_FORWARDED_ALLOW_IPS ('*' = any peer,
-    as on Render's single proxy hop; uvicorn's own proxy handling aligns)."""
+    """Client IP for rate limiting.
+
+    With DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=N (N>=1), the N rightmost
+    X-Forwarded-For entries were appended by our trusted proxies (Render
+    appends the real client), so the client is the leftmost entry of that
+    trusted segment: entries[len-N]. Entries further left may be forged by
+    the client and are ignored — unlike taking the leftmost entry overall.
+    N=0 (default, incl. local `serve`) never trusts the header.
+    """
     peer = request.client.host if request.client else "unknown"
-    if not settings.forwarded_allow_ips:
-        return peer
-    trusted = {p.strip() for p in settings.forwarded_allow_ips.split(",") if p.strip()}
-    if "*" not in trusted and peer not in trusted:
+    count = settings.forwarded_trusted_proxy_count
+    if count <= 0:
         return peer
     forwarded = request.headers.get("x-forwarded-for", "")
-    first = forwarded.split(",")[0].strip() if forwarded else ""
-    return first or peer
+    entries = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if not entries:
+        return peer
+    return entries[max(0, len(entries) - count)]
 
 
 def _valid_key(request: Request, settings: Settings) -> bool:

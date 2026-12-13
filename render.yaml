@@ -27,8 +27,10 @@ services:
         value: "false"
       - key: DRIFTWATCH_DEMO_SIMULATION
         value: "true"
-      - key: FORWARDED_ALLOW_IPS
-        value: "*"
+      # One trusted proxy hop (Render edge) appends the real client IP to
+      # X-Forwarded-For; forged leftmost entries are ignored by the app.
+      - key: DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT
+        value: "1"
       - key: DRIFTWATCH_SEED_DEMO
         value: "true"
       - key: DRIFTWATCH_DATABASE_URL
