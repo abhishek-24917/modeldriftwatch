@@ -45,7 +45,9 @@ server = [
     "uvicorn>=0.29,<1",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.2,<3",
-    "sqlalchemy>=2.0,<3",
+    # 2.0.16 is the first line without datetime.utcfromtimestamp() (deprecated
+    # on Python 3.12+; the floors job runs warnings-as-errors).
+    "sqlalchemy>=2.0.16,<3",
     "alembic>=1.13,<2",
     "psycopg[binary]>=3.1.12,<4",
     "python-multipart>=0.0.9,<0.1",
