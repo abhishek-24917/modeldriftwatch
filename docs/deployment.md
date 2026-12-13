@@ -16,7 +16,8 @@ report builder degrades to `"available": false` for the Evidently appendix.
 
 ## Measured footprint (2026-12-11, honest limits)
 
-- **Docker image size: 1.23 GB slim** (`[server,streaming,challengers]`, no Evidently stack) — measured 2026-12-12 by the CI `docker-build` job on run 49021755381 (`docker images modeldriftwatch:ci`). The full `.[all]` image measured 1.53 GB (run 48779538521). Re-measure locally with `docker build -t modeldriftwatch . && docker images modeldriftwatch`.
+- **Docker image size: 1.23 GB slim** (`[server,streaming,challengers]`, no Evidently stack) — measured 2026-12-12 by the CI `docker-build` job on run 49021755381 (`docker images modeldriftwatch:ci`), confirmed 1.23 GB on run 49076391759. The full `.[all]` image measured 1.53 GB (run 48779538521). Re-measure locally with `docker build -t modeldriftwatch . && docker images modeldriftwatch`.
+- **Layer breakdown (`docker history`, run 49076391759)**: the `/opt/venv` copy is the dominant layer at **846 MB** (~69% of the image); the `python:3.12-slim` base contributes ~134 MB (87.7 MB Debian base + 41.4 MB Python install + 4.9 MB apt layer); everything else (app code, `benchmarks/results` 520 kB, `scripts` 24.6 kB, user/data setup) is under 1 MB combined. Any meaningful size cut must therefore come from the slim extras/`requirements-slim.lock` contents (the venv), not from the base image or app copies — e.g. dropping `challengers` (LightGBM/River) from the slim lock would be the lever, at the cost of the challenger endpoints degrading to 503 (see Install shapes above).
 - **Idle RAM (local proxy, not Docker): ~215 MB working set** for the uvicorn
   process tree (base install, SQLite, `/health` only, Python 3.13.7, Windows).
   Measured by launching uvicorn from a base-only venv, waiting for `/health`,
