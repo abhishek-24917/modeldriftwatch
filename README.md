@@ -124,10 +124,12 @@ requires the API key. The UI says so in its 401 messages. Rate-limit
 client IP on the Render demo comes from `CF-Connecting-IP`
 (`DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP`, verified on the live demo
 2026-12-13: it derived the real client ignoring a forged `X-Forwarded-For`,
-and Render's edge returns 403 to client-supplied values). XFF proxy counting
+and a request that supplied its own `CF-Connecting-IP` got a 403 (apparently
+from Render's edge, before reaching the app)). XFF proxy counting
 (`DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT`, default `0`) is only a fallback
-there — Render's XFF chain ends in an internal hop, so counting would key
-every visitor to one shared bucket. See `SECURITY.md`.
+there — Render's XFF chain ends in an internal hop, so a proxy count of 1
+keyed every visitor to that one internal IP (larger counts were not tested).
+See `SECURITY.md`.
 
 ## Architecture
 

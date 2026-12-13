@@ -53,13 +53,13 @@ disclosure; coordinated disclosure is appreciated.
   missing header as an outage of per-client limiting, not a safe default.
 - **Verified on the live Render demo (2026-12-13, debug logging on).**
   `X-Forwarded-For` arrived with 5 entries on a request that sent 2 forged
-  ones, and the last entry was an internal `10.x` address — so
-  `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=1` keyed every visitor to that one
-  internal IP (a single shared bucket). With
+  ones, and the last entry was an internal `10.x` address — so a proxy
+  count of 1 keyed every visitor to that one internal IP (larger counts were
+  not tested; a single shared bucket). With
   `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` instead, derivation used the
   real client IP (`source=header:CF-Connecting-IP`) and ignored the forged
-  XFF; a request supplying its own `CF-Connecting-IP` was rejected 403 by
-  Render's edge before reaching the app. The Render demo therefore sets
+  XFF; a request that supplied its own `CF-Connecting-IP` got a 403
+  (apparently from Render's edge, before reaching the app). The Render demo therefore sets
   `DRIFTWATCH_CLIENT_IP_HEADER=CF-Connecting-IP` and
   `DRIFTWATCH_FORWARDED_TRUSTED_PROXY_COUNT=0` (see `render.yaml`).
 - **Verify client-IP derivation on your platform.** Before trusting a proxy
