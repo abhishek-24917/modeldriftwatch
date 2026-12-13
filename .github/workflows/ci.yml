@@ -104,6 +104,10 @@ jobs:
           specs = (
               data["project"]["dependencies"]
               + data["project"]["optional-dependencies"]["server"]
+              # Unit tests exercise river/lightgbm adapters, so their floors
+              # are pinned too (evidently is imported lazily and untested here).
+              + data["project"]["optional-dependencies"]["streaming"]
+              + data["project"]["optional-dependencies"]["challengers"]
               + [s for s in data["project"]["optional-dependencies"]["dev"] if s.startswith("pytest")]
           )
           lines = []
@@ -118,10 +122,10 @@ jobs:
           open("floors.txt", "w").write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
-      - name: Install floors (server extra constrained to declared floors)
+      - name: Install floors (server+streaming+challengers constrained to declared floors)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[server]" pytest -c floors.txt
+          pip install -e ".[server,streaming,challengers]" pytest -c floors.txt
       - name: Smoke tests at floor versions
         # Full unit suite at exact floor pins, DeprecationWarnings visible
         # under the repo's warning-as-error policy (pyproject filterwarnings).
