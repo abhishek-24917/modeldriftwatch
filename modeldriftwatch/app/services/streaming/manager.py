@@ -28,12 +28,19 @@ class StreamManager:
         on_event: Callable[[StreamEventData, Any], None] | None = None,
         rows_per_second: float | None = None,
         injections: list[dict[str, Any]] | None = None,
+        source: str = "simulator",
     ) -> None:
         self.processor = processor
         self.frame = frame
         self.on_event = on_event
         self.rows_per_second = rows_per_second
         self.injections = injections or []
+        # "simulator": rows come from frame. "ingestion": rows arrive via
+        # push_rows() and are processed in arrival order; frame stays empty
+        # and ingested records accumulate in _records (see record_frame()).
+        self.source = source
+        self._records: list[dict[str, Any]] = []
+        self._row_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.status = "created"  # created | running | paused | stopped | completed | error
         self.index = 0
         self.events: list[StreamEventData] = []
@@ -51,7 +58,47 @@ class StreamManager:
         self.status = "running"
         self._task = asyncio.get_running_loop().create_task(self._run())
 
+    async def push_rows(self, records: list[dict[str, Any]]) -> int:
+        """Enqueue real rows for an ingestion stream (arrival order preserved)."""
+        if self.source != "ingestion":
+            raise RuntimeError("Rows can only be pushed to an ingestion stream.")
+        for record in records:
+            await self._row_queue.put(record)
+        return len(records)
+
+    def record_frame(self) -> pd.DataFrame:
+        """Frame for /stream/series: simulator frame, or pushed rows so far."""
+        if self.source == "ingestion":
+            return pd.DataFrame(self._records)
+        return self.frame
+
+    async def _run_ingestion(self) -> None:
+        try:
+            while not self._stop_requested:
+                try:
+                    row = await asyncio.wait_for(self._row_queue.get(), timeout=0.5)
+                except TimeoutError:
+                    continue
+                await self._pause_gate.wait()
+                if self.status == "paused":
+                    self.status = "running"
+                self._records.append(row)
+                for event in self.processor.process_row(row, self.index):
+                    self._emit(event, row)
+                self.index += 1
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            self.status = "stopped"
+            raise
+        except Exception:
+            self.status = "error"
+            logger.exception("ingestion stream manager failed for project stream")
+            raise
+
     async def _run(self) -> None:
+        if self.source == "ingestion":
+            await self._run_ingestion()
+            return
         records = self.frame.to_dict("records")
         try:
             for idx, row in enumerate(records):
@@ -127,8 +174,11 @@ class StreamManager:
         return {
             "status": self.status,
             "index": self.index,
-            "n_rows": int(len(self.frame)),
+            "n_rows": int(len(self._records))
+            if self.source == "ingestion"
+            else int(len(self.frame)),
             "n_events": len(self.events),
             "dropped_events": self.dropped_events,
             "injections": self.injections,
+            "source": self.source,
         }
