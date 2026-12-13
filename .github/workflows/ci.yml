@@ -110,12 +110,21 @@ jobs:
               + data["project"]["optional-dependencies"]["challengers"]
               + [s for s in data["project"]["optional-dependencies"]["dev"] if s.startswith("pytest")]
           )
+          # river 0.27.0 (streaming/challengers floor) requires
+          # numpy>=2.2.5 and scipy>=1.14.1,<2 in its own metadata, so the
+          # declared numpy/scipy floors cannot co-exist with those extras at
+          # exact pins (CI resolver conflict, run 49077544010). Pin the
+          # oldest combination the resolver accepts for those two; the
+          # declared floors remain valid for base/server installs.
+          overrides = {"numpy": "2.2.5", "scipy": "1.14.1"}
           lines = []
           for spec in specs:
               namever, _, marker = spec.partition(";")
               name, _, rest = namever.partition(">=")
               floor = rest.split(",")[0].strip()
-              line = f"{name.strip().split('[')[0]}=={floor}"
+              pkg = name.strip().split("[")[0]
+              floor = overrides.get(pkg, floor)
+              line = f"{pkg}=={floor}"
               if marker:
                   line += f";{marker}"
               lines.append(line)
