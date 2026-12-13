@@ -123,10 +123,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[server]" pytest -c floors.txt
       - name: Smoke tests at floor versions
-        # Floor versions legitimately emit deprecations on newer Pythons; the
-        # strict warning-as-error policy stays on the main matrix. This job
-        # proves installability + functional compatibility at the floors.
-        run: pytest tests/integration/test_health.py tests/integration/test_client_sdk.py -q -W ignore::DeprecationWarning
+        # Full unit suite at exact floor pins, DeprecationWarnings visible
+        # under the repo's warning-as-error policy (pyproject filterwarnings).
+        run: pytest tests/unit -q
 
   docker-build:
     runs-on: ubuntu-latest
@@ -136,6 +135,8 @@ jobs:
         run: docker build -t modeldriftwatch:ci .
       - name: Report image size
         run: docker images modeldriftwatch:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+      - name: Report layer sizes (docker history)
+        run: docker history --format '{{.Size}} {{.CreatedBy}}' modeldriftwatch:ci | head -25
       - name: Measure peak RAM under seeded demo load
         run: |
           python3 - <<'PY'
