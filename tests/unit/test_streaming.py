@@ -209,6 +209,22 @@ def test_ingestion_memory_bounded_after_1m_rows() -> None:
     assert len(manager.record_frame()) == 1_000
 
 
+def test_series_cache_ttl() -> None:
+    from modeldriftwatch.app.api.stream import (
+        _SERIES_CACHE,
+        _series_cache_get,
+        _series_cache_put,
+    )
+
+    _SERIES_CACHE.clear()
+    payload: dict = {"indices": [0, 1, 2]}
+    _series_cache_put(99, payload, now=100.0)
+    assert _series_cache_get(99, now=100.5) is payload
+    assert _series_cache_get(99, now=101.1) is None  # past the ~1s TTL
+    assert _series_cache_get(12345, now=100.5) is None
+    _SERIES_CACHE.clear()
+
+
 def test_manager_pause_resume_stop() -> None:
     sim = generate_scenario("sudden_covariate", seed=5, n_rows=200)
     processor = StreamProcessor(

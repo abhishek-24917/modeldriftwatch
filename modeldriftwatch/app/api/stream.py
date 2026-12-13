@@ -53,6 +53,26 @@ DEMO_PROJECT_NAME = "demo-electricity"
 DEMO_MAX_ROWS = 20_000
 
 
+# /stream/series cache (~1s per stream): repeated unauthenticated polls
+# must not rebuild a DataFrame from the retained ring buffer every call.
+_SERIES_CACHE: dict[int, tuple[float, dict[str, Any]]] = {}
+_SERIES_CACHE_LOCK = threading.Lock()
+SERIES_CACHE_TTL_SECONDS = 1.0
+
+
+def _series_cache_get(project_id: int, now: float) -> dict[str, Any] | None:
+    with _SERIES_CACHE_LOCK:
+        entry = _SERIES_CACHE.get(project_id)
+        if entry is not None and now - entry[0] < SERIES_CACHE_TTL_SECONDS:
+            return entry[1]
+        return None
+
+
+def _series_cache_put(project_id: int, payload: dict[str, Any], now: float) -> None:
+    with _SERIES_CACHE_LOCK:
+        _SERIES_CACHE[project_id] = (now, payload)
+
+
 def _demo_rate_ok(key: str, limit: int) -> bool:
     now = time.time()
     with _DEMO_LOCK:
@@ -561,6 +581,10 @@ def stream_series(project_id: int, db: Annotated[Session, Depends(get_db)]) -> d
     manager = _MANAGERS.get(project_id)
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
+    now = time.monotonic()
+    cached = _series_cache_get(project_id, now)
+    if cached is not None:
+        return cached
     frame = manager.record_frame()
     numeric_cols = [c for c in frame.columns if pd.api.types.is_numeric_dtype(frame[c])]
     # Downsample to at most 500 points for charting.
@@ -575,7 +599,7 @@ def stream_series(project_id: int, db: Annotated[Session, Depends(get_db)]) -> d
     # limited to the retained window (most recent 500).
     offset = manager.retained_start_index if manager.source == "ingestion" else 0
     visible_events = [e for e in manager.events if e.index >= offset][-500:]
-    return {
+    payload = {
         "status": manager.status,
         "step": step,
         "indices": list(range(offset, offset + len(frame), step)),
@@ -583,6 +607,8 @@ def stream_series(project_id: int, db: Annotated[Session, Depends(get_db)]) -> d
         "events": [_event_payload(e) for e in visible_events],
         "injections": manager.injections,
     }
+    _series_cache_put(project_id, payload, now)
+    return payload
 
 
 @router.get("/stream/events")
