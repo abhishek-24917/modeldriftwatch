@@ -154,6 +154,7 @@ def build_inputs(db: Session, project: Project, run: DriftRun) -> Recommendation
 
     # Latest challenger verdicts per type.
     challenger_beats: list[dict[str, Any]] = []
+    challenger_evaluated = False
     for ctype in ("river", "lgbm"):
         snap = (
             db.query(ChallengerSnapshot)
@@ -161,6 +162,8 @@ def build_inputs(db: Session, project: Project, run: DriftRun) -> Recommendation
             .order_by(ChallengerSnapshot.id.desc())
             .first()
         )
+        if snap is not None:
+            challenger_evaluated = True
         if snap is not None and snap.metrics.get("beats_champion"):
             challenger_beats.append(
                 {
@@ -189,6 +192,7 @@ def build_inputs(db: Session, project: Project, run: DriftRun) -> Recommendation
         performance_status=perf_status,
         performance_evidence=perf_evidence,
         challenger_beats=tuple(challenger_beats),
+        challenger_evaluated=challenger_evaluated,
         low_confidence=bool(run.low_confidence),
     )
 

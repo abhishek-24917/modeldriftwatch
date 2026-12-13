@@ -35,6 +35,8 @@ class RecommendationInputs:
     )
     performance_evidence: tuple[str, ...] = ()
     challenger_beats: tuple[dict[str, Any], ...] = ()
+    # A challenger snapshot exists but did not beat the champion (R4 tiering).
+    challenger_evaluated: bool = False
     low_confidence: bool = False
 
 
@@ -187,8 +189,10 @@ def evaluate(inputs: RecommendationInputs) -> Recommendation:
             rule_id="R1_low_confidence",
         )
 
-    # R2: challenger confirmed better on enough labels.
-    if inputs.challenger_beats:
+    # R2: challenger confirmed better on enough labels. When drift+degradation
+    # also hold, R4a below owns the verdict (it keeps the CRITICAL severity
+    # the degradation warrants and records the challenger validation).
+    if inputs.challenger_beats and not (degraded and inputs.dataset_drift):
         best = inputs.challenger_beats[0]
         return Recommendation(
             action="RETRAIN",
@@ -214,16 +218,65 @@ def evaluate(inputs: RecommendationInputs) -> Recommendation:
             rule_id="R3_quality_critical",
         )
 
-    # R4: drift AND measured degradation.
+    # R4: drift AND measured degradation — two-tier RETRAIN (design-proposals
+    # Option C). The degradation signal always fires RETRAIN; the tier records
+    # whether a challenger has validated a remedy:
+    #   R4a validated   — a challenger beats the champion (evidence below).
+    #   R4b unvalidated — no challenger has beaten the champion yet; the copy
+    #                     recommends validating with a challenger run before
+    #                     promoting a retrained model. (Case studies: window
+    #                     challengers underperformed frozen models on both
+    #                     Elec2 and INSECTS, so gating RETRAIN on a victory
+    #                     would have suppressed every true RETRAIN.)
     if degraded and inputs.dataset_drift:
+        if inputs.challenger_beats:
+            return Recommendation(
+                action="RETRAIN",
+                severity="CRITICAL" if has_high_drift else "WARNING",
+                confidence=_confidence(0.9, inputs, uses_labels=True),
+                summary=(
+                    "Input drift coincides with significant measured performance degradation, "
+                    "and a challenger beats the champion — retrain/promote the validated "
+                    "challenger strategy."
+                ),
+                evidence=_drift_evidence(inputs)
+                + [
+                    "R4a (validated): a challenger has beaten the champion on the "
+                    "primary metric; the remedy is validated before promotion."
+                ],
+                why_not=[],
+                rule_id="R4a_drift_degraded_challenger_validated",
+            )
+        if inputs.challenger_evaluated:
+            tier_note = (
+                "R4b (unvalidated): a challenger has been evaluated but did not beat "
+                "the frozen champion — RETRAIN rests on the measured degradation "
+                "alone; validate a new model before promotion."
+            )
+            b_summary = (
+                "Input drift coincides with significant measured performance degradation "
+                "— retrain recommended on degradation evidence; no evaluated challenger "
+                "beat the champion, so validate a new model before promotion."
+            )
+        else:
+            tier_note = (
+                "R4b (unvalidated): no challenger has been evaluated yet — RETRAIN "
+                "rests on the measured degradation alone; run a challenger "
+                "(river/lightgbm) to validate a remedy before promotion."
+            )
+            b_summary = (
+                "Input drift coincides with significant measured performance degradation "
+                "— retrain recommended on degradation evidence; run a challenger first "
+                "to validate a remedy before promotion."
+            )
         return Recommendation(
             action="RETRAIN",
             severity="CRITICAL" if has_high_drift else "WARNING",
             confidence=_confidence(0.9, inputs, uses_labels=True),
-            summary="Input drift coincides with significant measured performance degradation — retrain.",
-            evidence=_drift_evidence(inputs),
+            summary=b_summary,
+            evidence=_drift_evidence(inputs) + [tier_note],
             why_not=[],
-            rule_id="R4_drift_and_degraded",
+            rule_id="R4b_drift_degraded_unvalidated",
         )
 
     # R5: degradation with no input drift — suspect concept drift / labels / upstream.

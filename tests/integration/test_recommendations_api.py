@@ -105,7 +105,7 @@ def test_degraded_with_labels_recommends_retrain(client: TestClient) -> None:
     assert evaluated.status_code == 201, evaluated.text
     body = evaluated.json()
     assert body["action"] == "RETRAIN", body
-    assert body["rule_id"] == "R4_drift_and_degraded"
+    assert body["rule_id"] == "R4b_drift_degraded_unvalidated"
     assert any("rmse" in e.lower() for e in body["evidence"])
 
 
@@ -166,5 +166,5 @@ def test_delayed_labels_fallback_reaches_retrain(client: TestClient) -> None:
     assert evaluated.status_code == 201, evaluated.text
     body = evaluated.json()
     assert body["action"] == "RETRAIN", body
-    assert body["rule_id"] == "R4_drift_and_degraded"
+    assert body["rule_id"] == "R4b_drift_degraded_unvalidated"
     assert any("delayed labels" in e.lower() for e in body["evidence"]), body["evidence"]

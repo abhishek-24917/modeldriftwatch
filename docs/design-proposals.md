@@ -1,7 +1,9 @@
-# Design proposals (for owner decision — no code yet)
+# Design proposals (owner decisions recorded 2026-12-13 — implemented)
 
-This document proposes options for two open design questions. Nothing here is
-implemented; each option needs an explicit owner decision before a PR.
+This document proposed options for two design questions. The owner decided on
+2026-12-13: **streaming Option A** (push rows into an active ingestion stream)
+and **RETRAIN Option C** (two-tier R4a/R4b). Both are implemented; the option
+analysis below is kept as the decision record.
 
 ## 1. Real-row streaming ingestion (#54)
 
@@ -95,8 +97,13 @@ expectation explicit in the recommendation itself, and avoids making the
 top-tier action depend on challenger infrastructure that empirically
 underperforms frozen models on non-stationary windows.
 
-## Decisions needed from the owner
+## Decisions (recorded 2026-12-13)
 
-1. Streaming: Option A (push-to-active-stream), B (stateless per-batch), or
-   defer #54 indefinitely?
-2. RETRAIN policy: A (keep), B (gate on challenger), or C (two-tier)?
+1. Streaming: **Option A** — `POST /stream/start` with `{"source": "ingestion"}`
+   plus `POST /stream/rows` (#54). Implemented as proposed, with two recorded
+   tightenings: ingestion requires a valid API key (anonymous demo simulation
+   never covers real-row writes), and each push is capped at 10,000 rows.
+2. RETRAIN policy: **Option C** — two-tier R4a/R4b in
+   `app/services/recommend/rules.py`. Implemented as proposed: R4a when a
+   challenger beats the champion, R4b (with "validate before promotion" copy)
+   otherwise; action/severity for the unvalidated path are unchanged.

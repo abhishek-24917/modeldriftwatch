@@ -19,10 +19,12 @@ from modeldriftwatch.app.api.helpers import get_project_or_404
 from modeldriftwatch.app.config import Settings
 from modeldriftwatch.app.db.models import Project, StreamEvent
 from modeldriftwatch.app.db.repositories import active_model_version
-from modeldriftwatch.app.deps import get_app_settings, get_db
+from modeldriftwatch.app.deps import get_app_settings, get_db, require_api_key
 from modeldriftwatch.app.schemas.streaming import (
     SimulateRequest,
     StreamEventOut,
+    StreamRowsOut,
+    StreamRowsRequest,
     StreamStartRequest,
     StreamStatusOut,
 )
@@ -177,6 +179,80 @@ def _build_processor(
     )
 
 
+def _project_schema(db: Session, project_id: int) -> dict[str, str]:
+    model = active_model_version(db, project_id)
+    schema: dict[str, str] = (model.feature_schema if model and model.feature_schema else {}) or {}
+    return schema
+
+
+def _build_ingestion_processor(
+    project: Project, db: Session, delta: float
+) -> tuple[StreamProcessor, dict[str, str]]:
+    """Processor for real pushed rows, built from the model feature_schema.
+
+    Numerical features get ADWIN monitors; the error monitor engages when
+    the schema has both a prediction and a target column. Categorical
+    values pass through untouched (the error monitor compares them as
+    strings; ADWIN only ever sees numeric columns).
+    """
+    schema = _project_schema(db, project.id)
+    if not schema:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Project has no feature schema yet; upload reference data first "
+                "so pushed rows can be validated against it."
+            ),
+        )
+    numeric = [c for c, r in schema.items() if r == "numerical"]
+    predictions = [c for c, r in schema.items() if r == "prediction"]
+    targets = [c for c, r in schema.items() if r == "target"]
+    prediction_col = predictions[0] if predictions else None
+    target_col = targets[0] if targets else None
+    error_monitor = (
+        ErrorStreamMonitor(task_type=project.task_type, delta=delta)
+        if prediction_col and target_col
+        else None
+    )
+    processor = StreamProcessor(
+        feature_monitor=FeatureADWINMonitor(numeric, delta=delta),
+        error_monitor=error_monitor,
+        prediction_column=prediction_col,
+        target_column=target_col,
+    )
+    return processor, schema
+
+
+def _validate_pushed_rows(records: list[dict[str, Any]], schema: dict[str, str]) -> None:
+    """Unknown columns and non-numeric numerical values → 422 (lists offenders)."""
+    allowed = set(schema) | {"timestamp"}
+    unknown = sorted({key for row in records for key in row if key not in allowed})
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unknown column(s) not in the project feature schema: {unknown}. "
+                f"Allowed columns: {sorted(allowed)}."
+            ),
+        )
+    numeric = [c for c, r in schema.items() if r == "numerical"]
+    bad: set[str] = set()
+    for row in records:
+        for col in numeric:
+            value = row.get(col)
+            if value is None:
+                continue
+            try:
+                float(value)
+            except (TypeError, ValueError):
+                bad.add(col)
+    if bad:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Non-numeric value(s) in numerical feature column(s): {sorted(bad)}.",
+        )
+
+
 def _event_to_row(
     session_factory: sessionmaker[Session], project_id: int
 ) -> Callable[[StreamEventData, Any], None]:
@@ -222,6 +298,13 @@ async def start_stream(
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> StreamStatusOut:
     project = get_project_or_404(db, project_id)
+    if payload.source == "ingestion" and not _valid_key(request, settings):
+        # Real-row ingestion is a write of caller data, not demo simulation:
+        # anonymous demo mode never covers it (even on the demo project).
+        raise HTTPException(
+            status_code=401,
+            detail="Ingestion streams require a valid API key; anonymous demo simulation covers the simulator only.",
+        )
     _require_demo_project(request, settings, project)
     _require_demo_row_cap(request, settings, payload.n_rows)
     if settings.require_single_worker and settings.multiworker_detected:
@@ -236,6 +319,21 @@ async def start_stream(
     existing = _MANAGERS.get(project_id)
     if existing is not None and existing.status in {"running", "paused"}:
         raise HTTPException(status_code=409, detail="A stream is already active for this project.")
+    factory: sessionmaker[Session] = request.app.state.session_factory
+    if payload.source == "ingestion":
+        # No scenario is generated; the manager waits for pushed rows.
+        processor, schema = await run_in_threadpool(
+            _build_ingestion_processor, project, db, payload.delta
+        )
+        manager = StreamManager(
+            processor,
+            pd.DataFrame(columns=list(schema.keys())),
+            on_event=_event_to_row(factory, project_id),
+            source="ingestion",
+        )
+        _MANAGERS[project_id] = manager
+        manager.start()
+        return StreamStatusOut(**manager.snapshot())
     # Scenario generation + ADWIN construction are CPU-bound; keep them off
     # the event loop (sync def endpoints would also work, but starting the
     # manager needs the running loop this async context provides).
@@ -248,7 +346,6 @@ async def start_stream(
     processor = await run_in_threadpool(
         _build_processor, project, db, simulation.frame, payload.delta
     )
-    factory: sessionmaker[Session] = request.app.state.session_factory
     manager = StreamManager(
         processor,
         simulation.frame,
@@ -259,6 +356,54 @@ async def start_stream(
     _MANAGERS[project_id] = manager
     manager.start()
     return StreamStatusOut(**manager.snapshot())
+
+
+@router.post(
+    "/stream/rows",
+    response_model=StreamRowsOut,
+    status_code=202,
+    dependencies=[Depends(require_api_key)],
+)
+async def push_stream_rows(
+    project_id: int,
+    payload: StreamRowsRequest,
+    db: Annotated[Session, Depends(get_db)],
+) -> StreamRowsOut:
+    """Push real rows into the project's active ingestion stream.
+
+    Rows are validated against the model feature_schema (unknown columns
+    → 422) and processed in arrival order by the stream's detectors;
+    events persist and fan out over SSE exactly like simulator events.
+    """
+    get_project_or_404(db, project_id)
+    manager = _MANAGERS.get(project_id)
+    if (
+        manager is None
+        or manager.source != "ingestion"
+        or manager.status
+        not in {
+            "running",
+            "paused",
+        }
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "No active ingestion stream for this project; start one with "
+                'POST /stream/start {"source": "ingestion"} first.'
+            ),
+        )
+    records = payload.records()
+    _validate_pushed_rows(records, _project_schema(db, project_id))
+    accepted = await manager.push_rows(records)
+    snap = manager.snapshot()
+    return StreamRowsOut(
+        accepted=accepted,
+        status=str(snap["status"]),
+        index=int(snap["index"]),
+        n_rows=int(snap["n_rows"]),
+        n_events=int(snap["n_events"]),
+    )
 
 
 @router.post(
@@ -353,7 +498,7 @@ def stream_series(project_id: int, db: Annotated[Session, Depends(get_db)]) -> d
     manager = _MANAGERS.get(project_id)
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
-    frame = manager.frame
+    frame = manager.record_frame()
     numeric_cols = [c for c in frame.columns if pd.api.types.is_numeric_dtype(frame[c])]
     # Downsample to at most 500 points for charting.
     step = max(1, len(frame) // 500)

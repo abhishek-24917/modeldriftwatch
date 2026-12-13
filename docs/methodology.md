@@ -87,7 +87,10 @@ when labels exist.
 Per-feature ADWIN (adaptive window, no fixed reference — contrast with §1's fixed
 reference window tests; both are shown and explained in the UI) and error-stream
 detectors (ADWIN + DDM/EDDM/HDDM) on delayed labels for the concept-drift signal.
-Events stream to the frontend over SSE.
+Events stream to the frontend over SSE. Two row sources feed the same detectors:
+the labeled simulator (`source: "simulator"`, demo schema) and real-row ingestion
+(`source: "ingestion"` — rows pushed via `POST /stream/rows` are validated against
+the model feature_schema and processed in arrival order; API key required).
 
 ## 7. Performance monitoring ✅
 
@@ -108,7 +111,9 @@ Ordered, unit-tested rules over all four signals + quality + streaming events +
 challenger results → action / severity / confidence / evidence / "why not" notes.
 Decision table (ordered rules R1–R11, implemented in `modeldriftwatch/app/services/recommend/rules.py`):
 low-confidence → MONITOR; challenger beats champion → RETRAIN; critical quality break →
-INVESTIGATE; drift+degradation → RETRAIN; degradation without drift → INVESTIGATE;
+INVESTIGATE; drift+degradation → RETRAIN (two-tier: R4a when a challenger has beaten the
+champion, R4b unvalidated otherwise — evidence states which, and R4b copy recommends a
+challenger run before promotion); degradation without drift → INVESTIGATE;
 pipeline quality break → INVESTIGATE; error-stream hint → INVESTIGATE; minor low-importance
 drift → MONITOR; drift without labels → COLLECT_LABELS (+INVESTIGATE); drift with OK
 performance → MONITOR; otherwise NO_ACTION.

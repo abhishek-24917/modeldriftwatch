@@ -241,6 +241,94 @@ def test_demo_simulation_xff_keying_row_cap_and_project_gate(tmp_path) -> None: 
     _DEMO_HITS.clear()
 
 
+def _reference(client: TestClient, pid: int) -> None:
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        {
+            "temperature": [20.0 + (i % 5) for i in range(200)],
+            "prediction": [10.0] * 200,
+            "target": [10.0] * 200,
+            "grp": ["a"] * 200,
+        }
+    )
+    resp = client.post(
+        f"/api/v1/projects/{pid}/reference",
+        files={"file": ("ref.csv", frame.to_csv(index=False).encode(), "text/csv")},
+    )
+    assert resp.status_code == 201, resp.text
+
+
+def test_ingestion_stream_push_rows_produces_events(client: TestClient) -> None:
+    pid = _project(client, name="ingest-project")
+    _reference(client, pid)
+    started = client.post(f"/api/v1/projects/{pid}/stream/start", json={"source": "ingestion"})
+    assert started.status_code == 201, started.text
+    assert started.json()["source"] == "ingestion"
+    assert started.json()["status"] == "running"
+    try:
+        rows = [
+            {"temperature": 20.0, "prediction": 10.0, "target": 10.0, "grp": "a"}
+            for _ in range(300)
+        ] + [
+            {"temperature": 35.0, "prediction": 10.0, "target": 10.0, "grp": "a"}
+            for _ in range(300)
+        ]
+        pushed = client.post(f"/api/v1/projects/{pid}/stream/rows", json={"rows": rows})
+        assert pushed.status_code == 202, pushed.text
+        assert pushed.json()["accepted"] == 600
+
+        deadline = time.time() + 15
+        status = {}
+        while time.time() < deadline:
+            status = client.get(f"/api/v1/projects/{pid}/stream/status").json()
+            if status["n_rows"] == 600 and status["n_events"] >= 1:
+                break
+            time.sleep(0.2)
+        assert status["n_rows"] == 600, status
+        assert status["n_events"] >= 1, status
+
+        history = client.get(f"/api/v1/projects/{pid}/stream/events/history").json()
+        assert any(e["feature"] == "temperature" for e in history), history[:3]
+
+        # Columnar shape is accepted too.
+        col_pushed = client.post(
+            f"/api/v1/projects/{pid}/stream/rows",
+            json={"columns": {"temperature": [35.0] * 10, "grp": ["a"] * 10}},
+        )
+        assert col_pushed.status_code == 202, col_pushed.text
+
+        # Unknown columns are rejected against the feature schema.
+        bad = client.post(
+            f"/api/v1/projects/{pid}/stream/rows",
+            json={"rows": [{"temperature": 1.0, "nope": 2}]},
+        )
+        assert bad.status_code == 422, bad.text
+        assert "nope" in bad.text
+    finally:
+        client.post(f"/api/v1/projects/{pid}/stream/stop")
+
+    # Pushing after stop is a clear conflict, not a silent drop.
+    after_stop = client.post(
+        f"/api/v1/projects/{pid}/stream/rows", json={"rows": [{"temperature": 1.0}]}
+    )
+    assert after_stop.status_code == 409, after_stop.text
+
+
+def test_push_rows_without_ingestion_stream_409(client: TestClient) -> None:
+    pid = _project(client, name="no-stream-project")
+    _reference(client, pid)
+    resp = client.post(f"/api/v1/projects/{pid}/stream/rows", json={"rows": [{"temperature": 1.0}]})
+    assert resp.status_code == 409, resp.text
+
+
+def test_ingestion_start_without_schema_422(client: TestClient) -> None:
+    pid = _project(client, name="no-schema-project")
+    resp = client.post(f"/api/v1/projects/{pid}/stream/start", json={"source": "ingestion"})
+    assert resp.status_code == 422, resp.text
+    assert "feature schema" in resp.text
+
+
 def test_demo_rate_limiter_evicts_stale_keys() -> None:
     import time
 

@@ -23,9 +23,6 @@ and their PRs (#18–#22).
 - Shared-store stream registry so live streams work across multiple workers
   (currently guarded to single-worker by default).
   [#53](https://github.com/abhishek-24917/modeldriftwatch/issues/53)
-- Real-row streaming ingestion endpoint with schema-driven columns (streaming
-  today is a labeled simulator with a hardcoded demo schema).
-  [#54](https://github.com/abhishek-24917/modeldriftwatch/issues/54)
 - Extend the Evidently cross-check from KS p-values to PSI/chi-square
   (currently KS-only; PSI/chi-square are this project's own implementations).
   [#55](https://github.com/abhishek-24917/modeldriftwatch/issues/55)
