@@ -73,6 +73,12 @@ def _series_cache_put(project_id: int, payload: dict[str, Any], now: float) -> N
         _SERIES_CACHE[project_id] = (now, payload)
 
 
+def _series_cache_clear(project_id: int) -> None:
+    """Drop a project's cached series payload (stream start/stop/replace)."""
+    with _SERIES_CACHE_LOCK:
+        _SERIES_CACHE.pop(project_id, None)
+
+
 def _demo_rate_ok(key: str, limit: int) -> bool:
     now = time.time()
     with _DEMO_LOCK:
@@ -131,8 +137,13 @@ def _client_ip(request: Request, settings: Settings) -> str:
         raw = headers.get(settings.client_ip_header, "")
         first = raw.split(",")[0].strip() if raw else ""
         if first:
-            derived = first
-            source = f"header:{settings.client_ip_header}"
+            try:
+                ipaddress.ip_address(first)
+            except ValueError:
+                pass  # invalid header value: ignore it, fall back below
+            else:
+                derived = first
+                source = f"header:{settings.client_ip_header}"
     if source == "peer" and settings.forwarded_trusted_proxy_count > 0 and xff_entries:
         count = settings.forwarded_trusted_proxy_count
         derived = xff_entries[max(0, len(xff_entries) - count)]
@@ -390,6 +401,7 @@ async def start_stream(
     existing = _MANAGERS.get(project_id)
     if existing is not None and existing.status in {"running", "paused"}:
         raise HTTPException(status_code=409, detail="A stream is already active for this project.")
+    _series_cache_clear(project_id)  # new/replacement stream: never serve the old one's payload
     factory: sessionmaker[Session] = request.app.state.session_factory
     if payload.source == "ingestion":
         # No scenario is generated; the manager waits for pushed rows.
@@ -546,6 +558,7 @@ async def stop_stream(
     if manager is None:
         raise HTTPException(status_code=404, detail="No stream session for this project.")
     await manager.stop()
+    _series_cache_clear(project_id)
     return StreamStatusOut(**manager.snapshot())
 
 

@@ -505,6 +505,68 @@ def test_demo_rate_limit_configured_header_takes_precedence(tmp_path) -> None:  
     _DEMO_HITS.clear()
 
 
+def test_demo_rate_limit_invalid_configured_header_falls_back_to_xff(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A configured client-IP header whose value is not a valid IP is
+    ignored; derivation falls back to XFF (then peer)."""
+    from modeldriftwatch.app.api.stream import _DEMO_HITS
+
+    app = _demo_client(tmp_path, "badhdr.db", client_ip_header="True-Client-IP")
+    with TestClient(app) as c:
+        pid = c.post(
+            "/api/v1/projects",
+            json={"name": "demo-electricity", "task_type": "regression"},
+            headers={"X-API-Key": "k"},
+        ).json()["id"]
+        payload = {"scenario": "stationary", "seed": 1, "n_rows": 100}
+        h1 = {"X-Forwarded-For": "203.0.113.30", "True-Client-IP": "not-an-ip"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h1).status_code == 200
+        )
+        # Different invalid header value, same XFF client: if the invalid
+        # header were used as the bucket key this would be a fresh bucket;
+        # falling back to XFF keeps the same bucket -> 429.
+        h2 = {"X-Forwarded-For": "203.0.113.30", "True-Client-IP": "also-invalid"}
+        assert (
+            c.post(f"/api/v1/projects/{pid}/simulate", json=payload, headers=h2).status_code == 429
+        )
+    app.state.engine.dispose()
+    _DEMO_HITS.clear()
+
+
+def test_series_cache_cleared_on_stream_restart(client: TestClient) -> None:
+    """Stopping/starting a stream drops its cached /stream/series payload:
+    the new stream's first series response must not be the old stream's."""
+    pid = _project(client, name="series-restart-project")
+    started = client.post(
+        f"/api/v1/projects/{pid}/stream/start",
+        json={"scenario": "stationary", "seed": 1, "n_rows": 2000},
+    )
+    assert started.status_code == 201, started.text
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if client.get(f"/api/v1/projects/{pid}/stream/status").json()["status"] == "completed":
+            break
+        time.sleep(0.2)
+    first = client.get(f"/api/v1/projects/{pid}/stream/series").json()
+    assert max(first["indices"]) > 1000, first["indices"][:3]
+
+    stopped = client.post(f"/api/v1/projects/{pid}/stream/stop")
+    assert stopped.status_code == 200, stopped.text
+    restarted = client.post(
+        f"/api/v1/projects/{pid}/stream/start",
+        json={"scenario": "stationary", "seed": 2, "n_rows": 200},
+    )
+    assert restarted.status_code == 201, restarted.text
+    try:
+        # Immediately (well within the 1s TTL): must reflect the new,
+        # 200-row stream, not the cached 2000-row payload.
+        second = client.get(f"/api/v1/projects/{pid}/stream/series").json()
+        assert second["indices"], second
+        assert max(second["indices"]) < 200, second["indices"][:3]
+    finally:
+        client.post(f"/api/v1/projects/{pid}/stream/stop")
+
+
 def test_demo_rate_limiter_flood_cannot_evict_live_bucket() -> None:
     """At the 10k-key cap, fresh keys fail closed instead of evicting a
     legitimate caller's live bucket (which would reset its quota)."""

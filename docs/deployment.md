@@ -109,4 +109,9 @@ provision the expiring one. The Docker CMD already runs migrations on boot.
   forged `X-Forwarded-For`, and read the `client_ip_debug` log line to confirm
   which entry is derived as the real client (see `SECURITY.md`); if your
   platform sets `True-Client-IP`/`CF-Connecting-IP`, prefer
-  `DRIFTWATCH_CLIENT_IP_HEADER` instead. IPv6 clients bucket by /64.
+  `DRIFTWATCH_CLIENT_IP_HEADER` instead — but only for a header your platform
+  overwrites on every request: if clients can send it through unchanged it is
+  forgeable. `True-Client-IP` is only reliable on Cloudflare plans that set
+  it, and `CF-Connecting-IP` only if the origin is reachable solely through
+  Cloudflare. Invalid-IP header values are ignored (XFF, then peer, fallback).
+  IPv6 clients bucket by /64.
