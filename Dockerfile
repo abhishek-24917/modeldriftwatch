@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
 # Slim two-stage build: exact deployment versions come from
 # requirements-slim.lock ([server,streaming,challengers] — no Evidently
-# reports stack; reports degrade gracefully without it);
+# reports stack and no plotly; reports degrade gracefully without either);
 # the app itself is installed from the local source tree in the builder.
+# After installing, package test suites and pip itself are pruned from the
+# venv (runtime never runs them; measured in CI docker job).
 # Python 3.12 is the canonical runtime (widest ML wheel coverage).
 FROM python:3.12-slim AS builder
 WORKDIR /build
@@ -11,7 +13,9 @@ COPY modeldriftwatch ./modeldriftwatch
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/venv/bin/pip install --no-cache-dir -r requirements-slim.lock \
-    && /opt/venv/bin/pip install --no-cache-dir --no-deps .
+    && /opt/venv/bin/pip install --no-cache-dir --no-deps . \
+    && find /opt/venv/lib/python3.12/site-packages -type d -name tests -prune -exec rm -rf {} + \
+    && /opt/venv/bin/pip uninstall -y pip
 
 FROM python:3.12-slim AS runtime
 RUN groupadd --system appuser && useradd --system --gid appuser appuser

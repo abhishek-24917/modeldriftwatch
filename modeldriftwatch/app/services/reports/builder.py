@@ -68,11 +68,17 @@ def _lib_versions() -> dict[str, str]:
 def _feature_figures(
     reference_row: ReferenceDataset, batch: Batch, features: list[str]
 ) -> dict[str, str]:
-    """Static Plotly HTML fragments (overlay histograms) for top drifted features."""
-    import plotly.graph_objects as go
+    """Static Plotly HTML fragments (overlay histograms) for top drifted features.
 
+    Plotly is optional at runtime (the slim Docker image omits it): without
+    it, reports render without chart fragments instead of failing.
+    """
     figures: dict[str, str] = {}
     if not features:
+        return figures
+    try:
+        import plotly.graph_objects as go
+    except ImportError:
         return figures
     try:
         ref_frame = read_parquet(reference_row.storage_path)

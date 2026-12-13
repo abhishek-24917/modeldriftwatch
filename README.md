@@ -282,6 +282,15 @@ Issues and PRs welcome. Please run `make lint typecheck test` before opening
 a PR, keep commits atomic with Conventional Commits, and don't weaken tests
 or the coverage floor to make something pass.
 
+## Built with AI assistance
+
+This project was built with AI coding assistance, working from written
+instructions, with changes landing through pull requests gated by CI
+(tests, lint, strict types). Account-level decisions and credentials
+(hosting, PyPI, API keys) were made by the repository owner personally.
+Numbers in these docs come from scripts in this repo whose raw outputs are
+saved alongside (`benchmarks/results/`, `docs/case-study/`).
+
 ## License
 
 MIT — see `LICENSE`. Author: **Abhishek Jha** ([github.com/abhishek-24917](https://github.com/abhishek-24917)).

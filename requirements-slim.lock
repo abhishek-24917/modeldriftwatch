@@ -22,7 +22,6 @@ numpy==2.5.5
 opentelemetry-api==1.46.1
 packaging==26.4
 pandas==2.3.3
-plotly==5.24.1
 psycopg-binary==3.3.10
 psycopg==3.3.10
 pyarrow==23.0.1
