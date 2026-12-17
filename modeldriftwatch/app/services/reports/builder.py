@@ -99,8 +99,8 @@ def _feature_figures(
 
             def props(values: np.ndarray, _edges: np.ndarray = edges) -> list[float]:
                 counts, _ = np.histogram(values, bins=_edges)
-                total = counts.sum()
-                return [float(c / total) if total else 0.0 for c in counts]
+                total = int(counts.sum())
+                return [float(c) / total if total else 0.0 for c in counts]
 
             labels = [
                 f"({lo}, {hi}]"

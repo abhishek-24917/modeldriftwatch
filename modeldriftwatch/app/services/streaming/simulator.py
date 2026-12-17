@@ -70,7 +70,7 @@ def generate_scenario(scenario: str, seed: int = 42, n_rows: int = 2000) -> Simu
         )
 
     def consumption(temp: np.ndarray, flip: bool = False, sl: slice = slice(None)) -> np.ndarray:
-        return formula(temp, flip, sl) + rng.normal(0, 3, len(temp))
+        return np.asarray(formula(temp, flip, sl) + rng.normal(0, 3, len(temp)), dtype=float)
 
     target = consumption(temperature)
     # Champion predictor knows the base formula (small noise) in the base regime.
