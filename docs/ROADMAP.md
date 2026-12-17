@@ -18,15 +18,4 @@
 Fixed limitation history lives in `CHANGELOG.md`, the closed issues #8–#11,
 and their PRs (#18–#22).
 
-## Future work
-
-- Shared-store stream registry so live streams work across multiple workers
-  (currently guarded to single-worker by default).
-  [#53](https://github.com/abhishek-24917/modeldriftwatch/issues/53)
-- Extend the Evidently cross-check from KS p-values to PSI/chi-square
-  (currently KS-only; PSI/chi-square are this project's own implementations).
-  [#55](https://github.com/abhishek-24917/modeldriftwatch/issues/55)
-- Dedicated uptime monitor for the free-tier demo (stricter than the
-  best-effort GitHub Actions keep-alive cron).
-  [#56](https://github.com/abhishek-24917/modeldriftwatch/issues/56)
 
